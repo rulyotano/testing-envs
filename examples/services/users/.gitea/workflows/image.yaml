@@ -1,0 +1,17 @@
+# Builds an image for every push, tagged with the commit SHA.
+on: push
+defaults:
+  run:
+    shell: sh
+jobs:
+  image:
+    runs-on: docker
+    steps:
+      - run: |
+          set -e
+          git clone -q "${{ github.server_url }}/${{ github.repository }}.git" src
+          cd src
+          git checkout -q "${{ github.sha }}"
+          image="localhost:5001/${{ github.event.repository.name }}:${{ github.sha }}"
+          docker build --build-arg COMMIT="${{ github.sha }}" -t "$image" .
+          docker push -q "$image"

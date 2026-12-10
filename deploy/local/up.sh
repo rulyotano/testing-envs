@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Starts the local stack. Safe to run again: it also pushes changes made under examples/.
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+
+echo "== Containers"
+mkdir -p "$HERE/.state"
+compose up -d
+wait_for 120 "Gitea" curl -fsS http://localhost:3000/api/healthz
+wait_for 180 "Kubernetes" kc get --raw /readyz
+
+echo "== Gitea user"
+compose exec -T -u git gitea gitea admin user list | grep -qw "$GIT_USER" ||
+  compose exec -T -u git gitea gitea admin user create --admin --username "$GIT_USER" \
+    --password "$GIT_PASSWORD" --email dev@localhost.local --must-change-password=false
+
+echo "== Example repositories"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+push_repo() { # <source directory> <repository name>
+  local work="$TMP/$2"
+  if ! lgit clone -q "$GIT_PUSH_URL/$2.git" "$work" 2>/dev/null; then
+    lgit init -q -b main "$work"
+    lgit -C "$work" remote add origin "$GIT_PUSH_URL/$2.git"
+  fi
+  # Only adds and overwrites, so environments already in envs/ survive.
+  cp -R "$1/." "$work/"
+  lgit -C "$work" add -A
+  lgit -C "$work" diff --cached --quiet && { echo "  $2: unchanged"; return; }
+  lgit -C "$work" commit -qm "Seed from examples/"
+  lgit -C "$work" push -q origin HEAD:main 2>&1 | { grep -i error || true; }
+  echo "  $2: pushed"
+}
+push_repo "$EXAMPLES/argo-cd-devops" argo-cd-devops
+for dir in "$EXAMPLES"/services/*/; do push_repo "${dir%/}" "$(basename "$dir")"; done
+
+echo "== Argo CD $ARGOCD_VERSION"
+kc create namespace argocd --dry-run=client -o yaml | kc apply -f - >/dev/null
+kc apply -n argocd --server-side --force-conflicts \
+  -f "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGOCD_VERSION/manifests/core-install.yaml" >/dev/null
+# Poll Git every 30 seconds. Argo CD reads this only at startup, so restart it when it changes.
+PATCHED="$(kc patch configmap argocd-cm -n argocd --type merge \
+  -p '{"data":{"timeout.reconciliation":"30s","timeout.reconciliation.jitter":"0s"}}')"
+[[ "$PATCHED" == *"no change"* ]] ||
+  kc rollout restart -n argocd statefulset/argocd-application-controller deployment/argocd-repo-server >/dev/null
+for target in deployment/argocd-repo-server deployment/argocd-applicationset-controller \
+  deployment/argocd-redis statefulset/argocd-application-controller; do
+  kc rollout status -n argocd "$target" --timeout=300s
+done
+kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/appproject.yaml"
+kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/applicationset.yaml"
+
+cat <<MSG
+
+Ready.
+  Gitea         http://localhost:3000   ($GIT_USER / $GIT_PASSWORD)
+  Environments  http://<name>.testings.localhost:8088
+  Kubernetes    export KUBECONFIG=$HERE/.state/kubeconfig.yaml
+  Smoke test    $HERE/smoke.sh
+MSG

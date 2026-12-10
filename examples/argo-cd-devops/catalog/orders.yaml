@@ -1,0 +1,3 @@
+name: orders
+repo: http://localhost:3000/dev/orders.git
+image: localhost:5001/orders

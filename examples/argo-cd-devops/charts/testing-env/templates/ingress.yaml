@@ -1,0 +1,22 @@
+{{- $routed := list }}
+{{- range .Values.services }}{{ if .route }}{{ $routed = append $routed . }}{{ end }}{{ end }}
+{{- if $routed }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: env
+  namespace: {{ include "env.namespace" . }}
+  labels:
+    {{- include "env.labels" . | nindent 4 }}
+spec:
+  rules:
+    - host: {{ required "host is required" .Values.host }}
+      http:
+        paths:
+          {{- range $routed }}
+          - path: {{ .route }}
+            pathType: Prefix
+            backend:
+              service: { name: {{ .name }}, port: { number: 80 } }
+          {{- end }}
+{{- end }}

@@ -1,0 +1,3 @@
+mirrors:
+  "localhost:5001":
+    endpoint: ["http://registry:5000"]

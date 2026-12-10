@@ -32,3 +32,9 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Local user credentials (see ARCHITECTURE.md)
+/users.yaml
+
+# Local stack state, including its kubeconfig
+deploy/local/.state/

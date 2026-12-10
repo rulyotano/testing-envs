@@ -1,0 +1,7 @@
+# Part of the chart on purpose: Argo CD's CreateNamespace=true would not delete it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "env.namespace" . }}
+  labels:
+    {{- include "env.labels" . | nindent 4 }}

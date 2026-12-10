@@ -1,0 +1,13 @@
+# Pods do not inherit the Compose DNS, so teach CoreDNS where Gitea is.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  gitea.server: |
+    gitea:53 {
+      hosts {
+        172.30.77.10 gitea
+      }
+    }

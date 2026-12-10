@@ -1,0 +1,6 @@
+version: 1
+port: 8080
+healthPath: /health
+route: /users
+mongo:
+  seed: [.devops/seed/01-init.js]

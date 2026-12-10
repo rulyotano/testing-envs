@@ -1,0 +1,42 @@
+# One file in envs/ = one environment.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: testing-envs
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: http://gitea:3000/dev/argo-cd-devops.git
+        revision: main
+        requeueAfterSeconds: 30
+        files:
+          - path: "envs/*.yaml"
+  template:
+    metadata:
+      name: "env-{{.name}}"
+      labels:
+        app: testing-envs
+        owner: "{{.owner}}"
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io # without it, delete leaves everything running
+    spec:
+      project: testing-envs
+      source:
+        repoURL: http://gitea:3000/dev/argo-cd-devops.git
+        targetRevision: main
+        path: charts/testing-env
+        helm:
+          valueFiles:
+            - "../../envs/{{.path.filename}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "env-{{.name}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 5

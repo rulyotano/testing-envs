@@ -1,0 +1,65 @@
+{{- range .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  namespace: {{ include "env.namespace" $ }}
+  labels:
+    {{- include "env.labels" $ | nindent 4 }}
+    service: {{ .name }}
+    component: {{ .name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { component: {{ .name }} }
+  template:
+    metadata:
+      labels:
+        {{- include "env.labels" $ | nindent 8 }}
+        service: {{ .name }}
+        component: {{ .name }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: main
+          image: "{{ .image }}:{{ .commit }}"
+          ports: [{ name: http, containerPort: {{ .port }} }]
+          env:
+            {{- range $key, $value := .env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- if .postgres }}
+            - name: POSTGRES_URL
+              value: postgres://test:test@{{ .name }}-postgres:5432/test?sslmode=disable
+            {{- end }}
+            {{- if .mongo }}
+            - name: MONGO_URL
+              value: mongodb://{{ .name }}-mongo:27017/test
+            {{- end }}
+            {{- if .rabbitmq }}
+            - name: RABBITMQ_URL
+              value: amqp://test:test@rabbitmq:5672/
+            {{- end }}
+          {{- with .healthPath }}
+          readinessProbe:
+            httpGet: { path: {{ . }}, port: http }
+            periodSeconds: 3
+          {{- end }}
+          resources:
+            {{- toYaml $.Values.resources.service | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  namespace: {{ include "env.namespace" $ }}
+  labels:
+    {{- include "env.labels" $ | nindent 4 }}
+    service: {{ .name }}
+spec:
+  selector: { component: {{ .name }} }
+  ports: [{ port: 80, targetPort: {{ .port }} }]
+{{- end }}

@@ -1,0 +1,3 @@
+name: users
+repo: http://localhost:3000/dev/users.git
+image: localhost:5001/users

@@ -1,0 +1,80 @@
+# Local stack for the testing environments platform. Start it with ./up.sh.
+# Every port is bound to 127.0.0.1; credentials are throwaway.
+name: testing-envs
+
+services:
+  gitea:
+    image: gitea/gitea:28.4.0
+    environment:
+      # Job containers and Argo CD use this name; the host uses localhost:3000.
+      GITEA__server__ROOT_URL: http://gitea:3000/
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__repository__ENABLE_PUSH_CREATE_USER: "true"
+      GITEA__repository__DEFAULT_PUSH_CREATE_PRIVATE: "false"
+      GITEA__repository__DEFAULT_BRANCH: main
+      GITEA_RUNNER_REGISTRATION_TOKEN: &runner-token local0only0local0only0local0only0local0on
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: ["gitea:/data"]
+    networks:
+      default:
+        ipv4_address: 172.30.77.10 # pods find Gitea by this IP, see k3s/coredns-custom.yaml
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"]
+      interval: 3s
+      retries: 40
+
+  runner:
+    image: gitea/act_runner:0.6.1
+    depends_on:
+      gitea: { condition: service_healthy }
+    environment:
+      CONFIG_FILE: /config.yaml
+      GITEA_INSTANCE_URL: http://gitea:3000
+      GITEA_RUNNER_REGISTRATION_TOKEN: *runner-token
+      GITEA_RUNNER_NAME: local
+    volumes:
+      - ./runner.yaml:/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - runner:/data
+
+  registry:
+    image: registry:3.1.4
+    # Same name everywhere: localhost:5001/<service>. k3s maps it, see k3s/registries.yaml.
+    ports: ["127.0.0.1:5001:5000"]
+    environment:
+      OTEL_TRACES_EXPORTER: none
+    volumes: ["registry:/var/lib/registry"]
+
+  k3s:
+    image: rancher/k3s:v1.35.11-k3s1
+    command:
+      - server
+      - --disable=metrics-server,local-storage
+      - --https-listen-port=6550 # same port inside and outside, so the kubeconfig works on the host
+    privileged: true
+    hostname: k3s
+    tmpfs: [/run, /var/run]
+    environment:
+      K3S_KUBECONFIG_OUTPUT: /state/kubeconfig.yaml
+      K3S_KUBECONFIG_MODE: "644"
+    ports:
+      - "127.0.0.1:6550:6550"
+      - "127.0.0.1:8088:80"
+    volumes:
+      - ./.state:/state
+      - ./k3s/registries.yaml:/etc/rancher/k3s/registries.yaml:ro
+      - ./k3s/coredns-custom.yaml:/var/lib/rancher/k3s/server/manifests/coredns-custom.yaml:ro
+      - k3s:/var/lib/rancher/k3s
+
+networks:
+  default:
+    name: testing-envs
+    ipam:
+      config: [{ subnet: 172.30.77.0/24 }]
+
+volumes:
+  gitea:
+  runner:
+  registry:
+  k3s:

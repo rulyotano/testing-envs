@@ -1,0 +1,80 @@
+# Implementation plan
+
+Implements [ARCHITECTURE.md](../ARCHITECTURE.md); section references (§) point there. Each step ends with a check that must pass before the next one starts.
+
+Steps 1–2 prove the GitOps half **before any platform code**, because that is where the risk is. The rest is an ordinary CRUD app.
+
+## Step 1 — Local stack
+
+Files: `deploy/local/`, `examples/services/`.
+
+- [x] Docker Compose with Gitea, a CI runner, an image registry and k3s.
+- [x] Mock service `users`: MongoDB with a seed.
+- [x] Mock service `orders`: PostgreSQL with a seed, RabbitMQ, and calls `users`.
+- [x] CI workflow that builds an image for every push.
+- [x] `up.sh`: starts everything, seeds the repos, installs Argo CD. Safe to run again.
+
+**Check:** `deploy/local/up.sh` finishes, and both images appear in the registry.
+
+## Step 2 — GitOps without the platform
+
+Files: `examples/argo-cd-devops/`.
+
+- [x] Shared Helm chart, AppProject, ApplicationSet (§5.5, §5.6).
+- [x] `smoke.sh`: create, check, delete.
+
+**Check:**
+
+- [x] `deploy/local/smoke.sh` passes.
+- [ ] Two environments run at once with separate data.
+- [ ] Changing one commit SHA rolls out only that service.
+- [ ] A SHA that does not exist fails, then recovers once corrected.
+
+## Step 3 — API: create, list, delete
+
+- [ ] Go module, config loading that fails fast, `cmd/api`, `golangci-lint` config.
+- [ ] Domain: `Environment`, `Service`, `User`, errors, name validation.
+- [ ] `infrastructure/git`: environment repository, catalog repository, `SourceControl`. Test against bare repos in a temp directory, with no server.
+- [ ] Application: create, list, get and delete, with every validation in §7.
+- [ ] Presentation: routes, error mapping, login, JWT middleware. Owner and admin checks go in the application layer.
+
+**Check:**
+
+- Unit tests cover every error code in §7, name rules, permissions, and YAML round trips (including an all-digit SHA).
+- Two clones writing at once: both changes survive, and a duplicate name returns `ENV_EXISTS`.
+- Creating with `curl` deploys a working environment; deleting removes it.
+- A second create with the same name returns `ENV_EXISTS`.
+- Another user's delete returns 403; an admin's succeeds.
+
+## Step 4 — Status, update, expiry
+
+- [ ] `infrastructure/k8s`: `StatusReader`, with a read-only kubeconfig context.
+- [ ] `infrastructure/registry`: `ImageRegistry`, tested with `httptest`.
+- [ ] Status rules (§6) as a pure function.
+- [ ] `PUT /environments/{name}`, catalog routes, branches route.
+- [ ] Expiry loop, stopped cleanly on shutdown.
+
+**Check:**
+
+- Table test with one case per row of §6, plus "healthy but old image" giving `Deploying`.
+- Status goes `Pending` → `Deploying` → `Ready`, then `Deleting` → 404.
+- Push to a branch, then redeploy: never `Ready` until the new commit is live.
+- With the cluster stopped, listing still works and shows `Unknown`.
+- Set `expiresAt` in the past: the environment is removed.
+
+## Step 5 — Frontend
+
+- [ ] Scaffold `web/` with a dev proxy to the API; build the views in §9.
+
+**Check:** in a browser, two users and an admin can complete every requirement in §1.
+
+## Step 6 — Wrap-up
+
+- [ ] README: how to run everything from a clean machine.
+- [ ] Bring the rules files in line with §8 "Differences from the rules files".
+
+**Check:** someone else gets a running environment using only the README.
+
+## Assumed values
+
+Environments last 7 days, and each user may have 3 (§7). Change freely.

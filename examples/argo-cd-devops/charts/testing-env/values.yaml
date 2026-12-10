@@ -1,0 +1,13 @@
+# The required values come from envs/<name>.yaml; see ARCHITECTURE.md section 5.4.
+services: []
+images:
+  postgres: postgres:17-alpine
+  mongo: mongo:8
+  rabbitmq: rabbitmq:4-alpine
+resources:
+  service:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  backing: # databases and broker
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { cpu: "1", memory: 512Mi }

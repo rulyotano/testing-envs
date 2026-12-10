@@ -1,0 +1,4 @@
+apiVersion: v2
+name: testing-env
+description: One testing environment. Values come from envs/<name>.yaml.
+version: 0.1.0

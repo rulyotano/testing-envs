@@ -1,0 +1,5 @@
+runner:
+  capacity: 1
+  labels: ["docker:docker://docker:29-cli"]
+container:
+  network: testing-envs # lets jobs reach http://gitea:3000
