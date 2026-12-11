@@ -1,0 +1,4 @@
+users:
+  - {username: alice, role: user, passwordHash: '$2a$10$pIQ80NM48CT.zfQlzkAmTu0m6M0.gI7yq6ujQfJ7HR037PaqLHR/q'}
+  - {username: bob, role: user, passwordHash: '$2a$10$tbKiEW.1KMlU/wiVE27H4erKkBZA7rJK799MFTnjdoaH0Zd6.hwEW'}
+  - {username: admin, role: admin, passwordHash: '$2a$10$6UdOfmCPMmctJJIKDh/LwOdS9pAEBgR89lOMKtz6ADQESu6SuNe1u'}
