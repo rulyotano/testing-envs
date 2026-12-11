@@ -30,6 +30,7 @@ rdctl set --kubernetes.enabled=false   # stops anything running in it; use =true
 | Stop, keeping data | `docker compose -f deploy/local/compose.yaml stop` |
 | Delete everything, including data | `docker compose -f deploy/local/compose.yaml down -v` |
 | See environments | `docker compose -f deploy/local/compose.yaml exec k3s kubectl get applications -n argocd` |
+| See environments | Open http://argocd.localhost:8088, or `docker compose -f deploy/local/compose.yaml exec k3s kubectl get applications -n argocd` |
 
 ### API
 
@@ -111,6 +112,7 @@ Run the tests with `go test ./...`; they do not need the stack.
 |---|---|
 | API | http://localhost:8080/api |
 | Gitea | http://localhost:3000 (user `dev`, password `local-dev-only`) |
+| Argo CD | http://argocd.localhost:8088 (no login, read-only) |
 | An environment | `http://<name>.testings.localhost:8088` |
 | Image registry | `localhost:5001` |
 | Kubernetes | `export KUBECONFIG=$PWD/deploy/local/.state/kubeconfig.yaml` |

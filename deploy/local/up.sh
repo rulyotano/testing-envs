@@ -37,16 +37,25 @@ for dir in "$EXAMPLES"/services/*/; do push_repo "${dir%/}" "$(basename "$dir")"
 echo "== Argo CD $ARGOCD_VERSION"
 kc create namespace argocd --dry-run=client -o yaml | kc apply -f - >/dev/null
 kc apply -n argocd --server-side --force-conflicts \
-  -f "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGOCD_VERSION/manifests/core-install.yaml" >/dev/null
-# Poll Git every 30 seconds. Argo CD reads this only at startup, so restart it when it changes.
+  -f "https://raw.githubusercontent.com/argoproj/argo-cd/$ARGOCD_VERSION/manifests/install.yaml" >/dev/null
+# Single sign-on and notifications are not used; stopping them saves memory.
+kc scale -n argocd --replicas=0 deployment/argocd-dex-server deployment/argocd-notifications-controller >/dev/null
+# The web UI needs no login and is read-only: changes go through Git.
+kc patch configmap argocd-rbac-cm -n argocd --type merge -p '{"data":{"policy.default":"role:readonly"}}' >/dev/null
+# Poll Git every 30 seconds.
 PATCHED="$(kc patch configmap argocd-cm -n argocd --type merge \
-  -p '{"data":{"timeout.reconciliation":"30s","timeout.reconciliation.jitter":"0s"}}')"
-[[ "$PATCHED" == *"no change"* ]] ||
-  kc rollout restart -n argocd statefulset/argocd-application-controller deployment/argocd-repo-server >/dev/null
+  -p '{"data":{"timeout.reconciliation":"30s","timeout.reconciliation.jitter":"0s","users.anonymous.enabled":"true","admin.enabled":"false"}}')"
+# Plain HTTP behind the ingress.
+PATCHED+="$(kc patch configmap argocd-cmd-params-cm -n argocd --type merge -p '{"data":{"server.insecure":"true"}}')"
+# Argo CD reads these only at startup, so restart it when they change.
+[[ "$PATCHED" == *"no change"*"no change"* ]] ||
+  kc rollout restart -n argocd statefulset/argocd-application-controller deployment/argocd-repo-server \
+    deployment/argocd-server >/dev/null
 for target in deployment/argocd-repo-server deployment/argocd-applicationset-controller \
-  deployment/argocd-redis statefulset/argocd-application-controller; do
+  deployment/argocd-redis deployment/argocd-server statefulset/argocd-application-controller; do
   kc rollout status -n argocd "$target" --timeout=300s
 done
+kc apply -f - <"$HERE/k3s/argocd-ui.yaml"
 kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/appproject.yaml"
 kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/applicationset.yaml"
 
@@ -54,6 +63,7 @@ cat <<MSG
 
 Ready.
   Gitea         http://localhost:3000   ($GIT_USER / $GIT_PASSWORD)
+  Argo CD       http://argocd.localhost:8088   (no login, read-only)
   Environments  http://<name>.testings.localhost:8088
   Kubernetes    export KUBECONFIG=$HERE/.state/kubeconfig.yaml
   Smoke test    $HERE/smoke.sh

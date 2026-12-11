@@ -360,6 +360,6 @@ How the networking works:
 - **Pods** do not inherit the Compose DNS, so `k3s/coredns-custom.yaml` maps `gitea` to its fixed IP.
 - **Your kubeconfig is never changed.** Scripts run `kubectl` inside the k3s container; the kubeconfig for the API is `deploy/local/.state/kubeconfig.yaml`.
 
-Argo CD is the "core" install, without its web UI, to save memory.
+Argo CD is the full install, so its web UI can show what each environment is doing: http://argocd.localhost:8088, without login and read-only. Single sign-on (dex) and notifications are scaled to zero to save memory.
 
 The runner mounts the Docker socket, so CI jobs control the host's Docker. Only run code you trust.
