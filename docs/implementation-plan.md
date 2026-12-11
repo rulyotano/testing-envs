@@ -53,6 +53,8 @@ Files: `examples/argo-cd-devops/`.
 - [ ] Status rules (§6) as a pure function.
 - [ ] `PUT /environments/{name}`, catalog routes, branches route.
 - [ ] Expiry loop, stopped cleanly on shutdown.
+- [ ] API docs: a handwritten `openapi.yaml` served at `/api/openapi.yaml`, with Swagger UI at `/api/docs`, both without login. Replace the README's API reference with a link.
+- [ ] `ENV_DELETING`: refuse to reuse a name while its Application still exists.
 
 **Check:**
 
@@ -61,6 +63,8 @@ Files: `examples/argo-cd-devops/`.
 - Push to a branch, then redeploy: never `Ready` until the new commit is live.
 - With the cluster stopped, listing still works and shows `Unknown`.
 - Set `expiresAt` in the past: the environment is removed.
+- A test fails if `openapi.yaml` and the router list different routes.
+- From Swagger UI, log in, then create and delete an environment.
 
 ## Step 5 — Frontend
 

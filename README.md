@@ -53,6 +53,56 @@ curl http://demo.testings.localhost:8088/orders
 curl -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8080/api/environments/demo
 ```
 
+#### API reference
+
+Everything is JSON under `/api`. All routes except login need the header `Authorization: Bearer <token>`; a token lasts 8 hours.
+
+| Route | Who | Request body | Success |
+|---|---|---|---|
+| `POST /api/login` | Anyone | `{"username", "password"}` | 200 `{"token"}` |
+| `GET /api/me` | Any user | | 200 `{"username", "role"}` |
+| `GET /api/environments` | Any user | | 200, list; add `?owner=me` or `?owner=<username>` to filter |
+| `POST /api/environments` | Any user | `{"name", "services": [{"name", "branch"}]}` | 201, the environment |
+| `GET /api/environments/{name}` | Any user | | 200, the environment |
+| `DELETE /api/environments/{name}` | Owner or admin | | 202, no body |
+
+Environment names are 3 to 30 lowercase letters and digits, starting with a letter. Each user may have 3 environments.
+
+An environment looks like this:
+
+```json
+{
+  "name": "demo",
+  "owner": "alice",
+  "url": "http://demo.testings.localhost:8088",
+  "createdAt": "2026-01-10T09:00:00Z",
+  "expiresAt": "2026-01-17T09:00:00Z",
+  "services": [
+    { "name": "orders", "branch": "main", "commit": "0ecdd51ab842a24551e59fc5f71c1347efffcafd" }
+  ]
+}
+```
+
+Nothing deletes an environment at `expiresAt` yet.
+
+Errors look like `{"error": "readable message", "code": "ENV_NOT_FOUND"}`:
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `INVALID_INPUT` | Malformed body, or a name that is not allowed |
+| 401 | `UNAUTHENTICATED` | Wrong password, or a missing, invalid or expired token |
+| 403 | `FORBIDDEN` | Not the owner or an admin |
+| 404 | `ENV_NOT_FOUND`, `SERVICE_NOT_FOUND` | No such environment, or no such service in the catalog |
+| 409 | `ENV_EXISTS` | The name is taken |
+| 409 | `ENV_LIMIT_REACHED` | You already have 3 environments |
+| 409 | `CONFLICT` | Someone else changed the GitOps repository; try again |
+| 422 | `BRANCH_NOT_FOUND` | The service has no such branch |
+| 422 | `INVALID_SERVICE_CONFIG` | The service's `.devops/testing-env.yaml` is missing or wrong |
+| 422 | `MISSING_DEPENDENCY` | A selected service needs one that is not selected |
+| 422 | `ROUTE_CONFLICT` | Two services use the same route |
+| 500 | `INTERNAL` | Unexpected; see the API's log |
+| 502 | `GIT_UNAVAILABLE` | The Git server cannot be reached |
+
 Run the tests with `go test ./...`; they do not need the stack.
 
 ### Addresses
