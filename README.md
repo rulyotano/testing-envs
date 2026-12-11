@@ -3,6 +3,7 @@
 This project is a framework to create dynamic testing environments that helps boost a company's development, testing and deployment process. It uses Docker and Kubernetes as pillars, which are standard in modern software engineering companies. It is currently a work in progress.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how it works, and why
+- [docs/add-a-service.md](docs/add-a-service.md): tutorial, add your own service to an environment
 - [docs/implementation-plan.md](docs/implementation-plan.md): what is built and what is next
 
 ## Run it locally
@@ -29,8 +30,8 @@ rdctl set --kubernetes.enabled=false   # stops anything running in it; use =true
 | Test everything end to end | `deploy/local/smoke.sh` |
 | Stop, keeping data | `docker compose -f deploy/local/compose.yaml stop` |
 | Delete everything, including data | `docker compose -f deploy/local/compose.yaml down -v` |
-| See environments | `docker compose -f deploy/local/compose.yaml exec k3s kubectl get applications -n argocd` |
 | See environments | Open http://argocd.localhost:8088, or `docker compose -f deploy/local/compose.yaml exec k3s kubectl get applications -n argocd` |
+| Get into K8s cluster | `docker compose -f deploy/local/compose.yaml exec -it k3s sh` |
 
 ### API
 
