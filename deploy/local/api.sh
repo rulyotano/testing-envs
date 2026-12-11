@@ -25,4 +25,7 @@ export BASE_DOMAIN=testings.localhost BASE_PORT=8088
 export GITOPS_REPO="$GIT_HOST_URL/argo-cd-devops.git" GIT_USERNAME="$GIT_USER" GIT_TOKEN="$GIT_PASSWORD"
 JWT_SECRET="$(cat "$STATE/jwt-secret")"
 export JWT_SECRET USERS_FILE="$STATE/users.yaml"
+# Only ever the local cluster, never the one your own kubeconfig points at.
+export KUBECONFIG="$STATE/kubeconfig.yaml" KUBE_CONTEXT=default
+export EXPIRY_INTERVAL="${EXPIRY_INTERVAL:-1m}"
 exec go run ./cmd/api

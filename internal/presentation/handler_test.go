@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/rulyotano/testing-envs/internal/application"
@@ -36,11 +38,12 @@ func newAPI(t *testing.T) *api {
 	auth, err := application.NewAuthService(users, []byte("0123456789abcdef0123456789abcdef"))
 	require.NoError(t, err)
 	envs := &testutil.Environments{}
-	svc := application.NewEnvironmentService(envs,
-		testutil.Catalog{"orders": {Name: "orders", Repo: "r", Image: "i"}},
-		testutil.Sources{"r@main": {".devops/testing-env.yaml": "version: 1\nport: 80\n"}},
+	catalog := testutil.Catalog{"orders": {Name: "orders", Repo: "r", Image: "i"}}
+	sources := testutil.Sources{"r@main": {".devops/testing-env.yaml": "version: 1\nport: 80\n"}}
+	svc := application.NewEnvironmentService(envs, catalog, sources, &testutil.Cluster{}, &testutil.Registry{},
 		application.EnvironmentOptions{BaseDomain: "example.test", MaxPerUser: 3, TTL: time.Hour})
-	return &api{t: t, router: presentation.NewRouter(svc, auth), envs: envs}
+	router := presentation.NewRouter(svc, application.NewCatalogService(catalog, sources), auth)
+	return &api{t: t, router: router, envs: envs}
 }
 
 func (a *api) do(token, method, path, body string) (int, map[string]any) {
@@ -75,6 +78,17 @@ func TestEnvironmentLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusCreated, status)
 	assert.Equal(t, "http://demo.example.test", body["url"])
 	assert.Equal(t, "alice", body["owner"])
+	assert.Equal(t, "Pending", body["status"])
+	assert.Equal(t, "Pending", body["services"].([]any)[0].(map[string]any)["status"])
+
+	status, _ = a.do(bob, "PUT", "/environments/demo", `{"services":[{"name":"orders","branch":"main"}]}`)
+	assert.Equal(t, http.StatusForbidden, status)
+	status, body = a.do(alice, "PUT", "/environments/demo", `{"services":[{"name":"orders","branch":"main"}]}`)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "demo", body["name"])
+	status, body = a.do(alice, "PUT", "/environments/demo", `{"services":[{"name":"orders","branch":"nope"}]}`)
+	assert.Equal(t, http.StatusUnprocessableEntity, status)
+	assert.Equal(t, "BRANCH_NOT_FOUND", body["code"])
 
 	status, body = a.do(bob, "GET", "/environments/demo", "")
 	assert.Equal(t, http.StatusOK, status)
@@ -119,7 +133,11 @@ func TestMe(t *testing.T) {
 
 func TestAuthenticationRequired(t *testing.T) {
 	a := newAPI(t)
-	for _, route := range []string{"GET /me", "GET /environments", "POST /environments", "GET /environments/demo", "DELETE /environments/demo"} {
+	for _, route := range []string{
+		"GET /me", "GET /environments", "POST /environments", "GET /environments/demo", "PUT /environments/demo",
+		"DELETE /environments/demo", "GET /services", "GET /services/orders/branches", "PUT /services/orders",
+		"DELETE /services/orders",
+	} {
 		method, path, _ := strings.Cut(route, " ")
 		for _, token := range []string{"", "bad"} {
 			status, body := a.do(token, method, path, "")
@@ -153,6 +171,7 @@ func TestErrorMapping(t *testing.T) {
 		{domain.ErrEnvironmentNotFound, 404, "ENV_NOT_FOUND"},
 		{domain.ErrServiceNotFound, 404, "SERVICE_NOT_FOUND"},
 		{domain.ErrEnvironmentExists, 409, "ENV_EXISTS"},
+		{domain.ErrEnvironmentDeleting, 409, "ENV_DELETING"},
 		{domain.ErrEnvironmentLimit, 409, "ENV_LIMIT_REACHED"},
 		{domain.ErrConflict, 409, "CONFLICT"},
 		{domain.ErrBranchNotFound, 422, "BRANCH_NOT_FOUND"},
@@ -175,4 +194,88 @@ func TestErrorMapping(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServices(t *testing.T) {
+	a := newAPI(t)
+	alice, admin := a.login("alice"), a.login("admin")
+	hello := `{"repo":"http://git.example.test/hello.git","image":"reg.example.test/hello"}`
+
+	status, _ := a.do(alice, "PUT", "/services/hello", hello)
+	assert.Equal(t, http.StatusForbidden, status)
+	status, body := a.do(admin, "PUT", "/services/hello", hello)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "hello", body["name"])
+	status, body = a.do(admin, "PUT", "/services/hello", `{"repo":"file:///etc","image":"x"}`)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "INVALID_INPUT", body["code"])
+
+	list := a.list(alice, "/services")
+	require.Len(t, list, 2)
+	assert.Equal(t, "hello", list[0]["name"])
+
+	req := httptest.NewRequest("GET", "/api/services/orders/branches", nil)
+	req.Header.Set("Authorization", "Bearer "+alice)
+	w := httptest.NewRecorder()
+	a.router.ServeHTTP(w, req)
+	assert.JSONEq(t, `["main"]`, w.Body.String())
+
+	status, _ = a.do(alice, "DELETE", "/services/hello", "")
+	assert.Equal(t, http.StatusForbidden, status)
+	status, _ = a.do(admin, "DELETE", "/services/hello", "")
+	assert.Equal(t, http.StatusNoContent, status)
+	status, body = a.do(admin, "DELETE", "/services/hello", "")
+	assert.Equal(t, http.StatusNotFound, status)
+	assert.Equal(t, "SERVICE_NOT_FOUND", body["code"])
+}
+
+func (a *api) list(token, path string) []map[string]any {
+	a.t.Helper()
+	req := httptest.NewRequest("GET", "/api"+path, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	a.router.ServeHTTP(w, req)
+	require.Equal(a.t, http.StatusOK, w.Code)
+	var out []map[string]any
+	require.NoError(a.t, json.Unmarshal(w.Body.Bytes(), &out))
+	return out
+}
+
+func TestDocsArePublic(t *testing.T) {
+	a := newAPI(t)
+	for path, contentType := range map[string]string{"/openapi.yaml": "application/yaml", "/docs": "text/html; charset=utf-8"} {
+		req := httptest.NewRequest("GET", "/api"+path, nil)
+		w := httptest.NewRecorder()
+		a.router.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code, path)
+		assert.Equal(t, contentType, w.Header().Get("Content-Type"), path)
+	}
+}
+
+// The spec is written by hand, so check that it lists exactly the routes that exist.
+func TestOpenAPIMatchesRouter(t *testing.T) {
+	var spec struct {
+		Servers []struct{ URL string }
+		Paths   map[string]map[string]any
+	}
+	require.NoError(t, yaml.Unmarshal(presentation.OpenAPISpec, &spec))
+	require.Len(t, spec.Servers, 1)
+	documented := map[string]bool{}
+	for path, ops := range spec.Paths {
+		for method := range ops {
+			if method != "parameters" {
+				documented[strings.ToUpper(method)+" "+spec.Servers[0].URL+path] = true
+			}
+		}
+	}
+	routed := map[string]bool{}
+	routes, ok := newAPI(t).router.(chi.Routes)
+	require.True(t, ok)
+	require.NoError(t, chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if route != "/api/openapi.yaml" && route != "/api/docs" {
+			routed[method+" "+route] = true
+		}
+		return nil
+	}))
+	assert.Equal(t, routed, documented)
 }

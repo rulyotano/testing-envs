@@ -7,6 +7,8 @@ import "context"
 type SourceControl interface {
 	// Checkout reads the tip of a branch. It returns domain.ErrBranchNotFound if there is none.
 	Checkout(ctx context.Context, repoURL, branch string) (Source, error)
+	// Branches lists the branches of a repository.
+	Branches(ctx context.Context, repoURL string) ([]string, error)
 }
 
 // Source is a repository at one commit.

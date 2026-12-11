@@ -22,11 +22,15 @@ var (
 )
 
 func newService(envs *testutil.Environments, sources testutil.Sources) *application.EnvironmentService {
+	return newServiceWith(envs, sources, &testutil.Cluster{}, &testutil.Registry{})
+}
+
+func newServiceWith(envs *testutil.Environments, sources testutil.Sources, cluster *testutil.Cluster, registry *testutil.Registry) *application.EnvironmentService {
 	catalog := testutil.Catalog{
 		"orders": {Name: "orders", Repo: "orders.git", Image: "reg/orders"},
 		"users":  {Name: "users", Repo: "users.git", Image: "reg/users"},
 	}
-	return application.NewEnvironmentService(envs, catalog, sources, application.EnvironmentOptions{
+	return application.NewEnvironmentService(envs, catalog, sources, cluster, registry, application.EnvironmentOptions{
 		BaseDomain: "example.test", BasePort: "8088", MaxPerUser: 2, TTL: time.Hour,
 		Now: func() time.Time { return now },
 	})
@@ -62,8 +66,10 @@ rabbitmq: true
 		},
 		"users.git@main": {configPath: "version: 1\nport: 80\nmongo: {}\n"},
 	}
-	got, err := newService(envs, sources).Create(context.Background(), alice, request("orders", "users"))
+	view, err := newService(envs, sources).Create(context.Background(), alice, request("orders", "users"))
 	require.NoError(t, err)
+	assert.Equal(t, application.StatusPending, view.Status)
+	got := &view.Environment
 	assert.Equal(t, &domain.Environment{
 		Name: "demo", Owner: "alice", Host: "demo.example.test",
 		CreatedAt: now.Truncate(time.Second), ExpiresAt: now.Truncate(time.Second).Add(time.Hour),
@@ -81,6 +87,9 @@ rabbitmq: true
 		},
 	}, got)
 	assert.Equal(t, []*domain.Environment{got}, envs.All)
+	for _, s := range view.Services {
+		assert.Equal(t, application.StatusPending, s.Status)
+	}
 }
 
 func TestCreateErrors(t *testing.T) {

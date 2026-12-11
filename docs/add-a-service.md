@@ -168,7 +168,7 @@ From now on, new environments can also include `{"name":"hello","branch":"main"}
 
 ## 5. Add it to your running environment
 
-The API cannot change an existing environment yet, so edit its file in Git, which is what the API will do later. `services` is the last key in the file, so you can append to it:
+Here you edit the environment's file in Git by hand, to see what the platform does. (Through the API, `PUT /api/environments/{name}` with the full list of services does the same.) `services` is the last key in the file, so you can append to it:
 
 ```bash
 cat >> envs/$ENV_NAME.yaml <<EOF

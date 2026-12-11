@@ -12,6 +12,7 @@ var (
 	ErrServiceNotFound      = errors.New("service not found")
 	ErrUserNotFound         = errors.New("user not found")
 	ErrEnvironmentExists    = errors.New("environment already exists")
+	ErrEnvironmentDeleting  = errors.New("environment is still being deleted")
 	ErrEnvironmentLimit     = errors.New("environment limit reached")
 	ErrConflict             = errors.New("conflicting change, try again")
 	ErrBranchNotFound       = errors.New("branch not found")

@@ -48,23 +48,26 @@ Files: `examples/argo-cd-devops/`.
 
 ## Step 4 — Status, update, expiry
 
-- [ ] `infrastructure/k8s`: `StatusReader`, with a read-only kubeconfig context.
-- [ ] `infrastructure/registry`: `ImageRegistry`, tested with `httptest`.
-- [ ] Status rules (§6) as a pure function.
-- [ ] `PUT /environments/{name}`, catalog routes, branches route.
-- [ ] Expiry loop, stopped cleanly on shutdown.
-- [ ] API docs: a handwritten `openapi.yaml` served at `/api/openapi.yaml`, with Swagger UI at `/api/docs`, both without login. Replace the README's API reference with a link.
-- [ ] `ENV_DELETING`: refuse to reuse a name while its Application still exists.
+- [x] `infrastructure/k8s`: `StatusReader`, using only get and list.
+- [x] `infrastructure/registry`: `ImageRegistry`, tested with `httptest`.
+- [x] Status rules (§6) as a pure function.
+- [x] `PUT /environments/{name}`, catalog routes, branches route.
+- [x] Expiry loop, stopped cleanly on shutdown.
+- [x] API docs: a handwritten `openapi.yaml` served at `/api/openapi.yaml`, with Swagger UI at `/api/docs`, both without login. The README links to it.
+- [x] `ENV_DELETING`: refuse to reuse a name while its Application or namespace still exists.
+- [x] Addresses that work from a container: `REGISTRY_URL`, and `KUBECONFIG` / `KUBE_CONTEXT`.
 
 **Check:**
 
-- Table test with one case per row of §6, plus "healthy but old image" giving `Deploying`.
-- Status goes `Pending` → `Deploying` → `Ready`, then `Deleting` → 404.
-- Push to a branch, then redeploy: never `Ready` until the new commit is live.
-- With the cluster stopped, listing still works and shows `Unknown`.
-- Set `expiresAt` in the past: the environment is removed.
-- A test fails if `openapi.yaml` and the router list different routes.
-- From Swagger UI, log in, then create and delete an environment.
+- [x] Table test with one case per row of §6, plus "healthy but old image" giving `Deploying`.
+- [x] Status goes `Pending` → `Deploying` → `Ready`, then `Deleting` → 404. *(Live: `Pending` → `Deploying`, then `Deleting` → 404; `Ready` was seen on existing environments.)*
+- [ ] Push to a branch, then redeploy: never `Ready` until the new commit is live. *(Unit tested; not yet run live.)*
+- [x] With the cluster stopped, listing still works and shows `Unknown`.
+- [ ] Set `expiresAt` in the past: the environment is removed. *(Unit tested; not yet run live.)*
+- [x] A test fails if `openapi.yaml` and the router list different routes.
+- [ ] From Swagger UI, log in, then create and delete an environment. *(The page loads with every route; not yet clicked through.)*
+
+The open live checks each need room for one more environment: with 4 GB, the stack holds about 3.
 
 ## Step 5 — Frontend
 

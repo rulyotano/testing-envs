@@ -1,0 +1,378 @@
+openapi: 3.1.0
+info:
+  title: Testing environments API
+  version: "1"
+  description: |
+    Creates and manages testing environments. Each environment is one file in a GitOps
+    repository; Argo CD deploys it.
+
+    To try it here: call `POST /login`, copy the token, click **Authorize** and paste it.
+    Locally, the users are `alice`, `bob` and `admin`, and each password is the username.
+servers:
+  - url: /api
+security:
+  - bearer: []
+tags:
+  - name: Auth
+  - name: Environments
+  - name: Services
+    description: The catalog of services that environments can include.
+
+paths:
+  /login:
+    post:
+      tags: [Auth]
+      summary: Get a token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              additionalProperties: false
+              properties:
+                username: { type: string, example: alice }
+                password: { type: string, format: password, example: alice }
+      responses:
+        "200":
+          description: A token that lasts 8 hours.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /me:
+    get:
+      tags: [Auth]
+      summary: The current user
+      responses:
+        "200":
+          description: The user the token belongs to.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username: { type: string }
+                  role: { type: string, enum: [user, admin] }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /environments:
+    get:
+      tags: [Environments]
+      summary: List environments
+      description: Includes environments that are still being deleted.
+      parameters:
+        - name: owner
+          in: query
+          description: "`me`, or a username. Leave out for everyone's."
+          schema: { type: string }
+      responses:
+        "200":
+          description: Sorted by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Environment" }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [Environments]
+      summary: Create an environment
+      description: |
+        Deploys the latest commit of each branch. It is ready in about a minute.
+        Each user may have 3 environments; each lasts 7 days.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, services]
+              additionalProperties: false
+              properties:
+                name: { $ref: "#/components/schemas/EnvironmentName" }
+                services: { $ref: "#/components/schemas/Selections" }
+            example:
+              name: demo
+              services:
+                - { name: users, branch: main }
+                - { name: orders, branch: main }
+      responses:
+        "201":
+          description: Created; its status starts as Pending.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Environment" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /environments/{name}:
+    parameters:
+      - $ref: "#/components/parameters/EnvironmentName"
+    get:
+      tags: [Environments]
+      summary: Get an environment, with the status of each service
+      responses:
+        "200":
+          description: The environment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Environment" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [Environments]
+      summary: Change, redeploy and extend an environment
+      description: |
+        Replaces the services, deploys the latest commit of each branch, and resets the expiry
+        to 7 days from now. Send the same services again to redeploy new commits.
+        Only the owner or an admin may.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [services]
+              additionalProperties: false
+              properties:
+                services: { $ref: "#/components/schemas/Selections" }
+            example:
+              services:
+                - { name: users, branch: main }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Environment" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Environments]
+      summary: Delete an environment
+      description: |
+        Removes it from Git. It shows as Deleting until the cluster is clean, then disappears.
+        Only the owner or an admin may.
+      responses:
+        "202": { description: Deleting. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /services:
+    get:
+      tags: [Services]
+      summary: List the catalog
+      responses:
+        "200":
+          description: Sorted by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Service" }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /services/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceName"
+    put:
+      tags: [Services]
+      summary: Create or replace a service
+      description: Only admins may.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repo, image]
+              additionalProperties: false
+              properties:
+                repo: { type: string, description: "HTTP or HTTPS Git URL, without credentials" }
+                image: { type: string, description: "Image name without a tag; CI tags each image with the commit SHA" }
+            example:
+              repo: http://localhost:3000/dev/hello.git
+              image: localhost:5001/hello
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Service" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [Services]
+      summary: Delete a service
+      description: Environments that already include it keep running. Only admins may.
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+  /services/{name}/branches:
+    parameters:
+      - $ref: "#/components/parameters/ServiceName"
+    get:
+      tags: [Services]
+      summary: List the branches of a service
+      responses:
+        "200":
+          description: Sorted.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+              example: [feature-x, main]
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    EnvironmentName:
+      name: name
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/EnvironmentName" }
+    ServiceName:
+      name: name
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[a-z][a-z0-9-]{0,28}[a-z0-9]$" }
+
+  responses:
+    Error:
+      description: See the codes in the Error schema.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    EnvironmentName:
+      type: string
+      pattern: "^[a-z][a-z0-9]{2,29}$"
+      description: 3 to 30 lowercase letters and digits, starting with a letter.
+      example: demo
+
+    Selections:
+      type: array
+      minItems: 1
+      maxItems: 20
+      items:
+        type: object
+        required: [name, branch]
+        additionalProperties: false
+        properties:
+          name: { type: string, example: users }
+          branch: { type: string, example: main }
+
+    Status:
+      type: string
+      enum: [Unknown, Deleting, Pending, Failed, Ready, WaitingForImage, Deploying]
+      description: |
+        Calculated on every read.
+        - Unknown: the cluster cannot be reached.
+        - Deleting: removed, but still in the cluster.
+        - Pending: Argo CD has not picked it up yet (up to about 30 seconds).
+        - WaitingForImage: CI has not pushed an image for the commit yet, or the build failed.
+        - Deploying: anything in between.
+        - Ready: running the expected commits.
+        - Failed: deployed but broken; see each service's message. It can recover on its own.
+
+    Environment:
+      type: object
+      required: [name, owner, status, url, services]
+      properties:
+        name: { type: string, example: demo }
+        owner: { type: string, example: alice }
+        status: { $ref: "#/components/schemas/Status" }
+        url: { type: string, example: "http://demo.testings.localhost:8088" }
+        createdAt: { type: string, format: date-time, description: Missing while Deleting. }
+        expiresAt: { type: string, format: date-time, description: Missing while Deleting. It is deleted after this time. }
+        services:
+          type: array
+          description: Empty while Deleting.
+          items:
+            type: object
+            required: [name, branch, commit, status]
+            properties:
+              name: { type: string, example: orders }
+              branch: { type: string, example: main }
+              commit: { type: string, example: 0ecdd51ab842a24551e59fc5f71c1347efffcafd }
+              status: { $ref: "#/components/schemas/Status" }
+              message: { type: string, description: "Why it is not Ready, such as CrashLoopBackOff", example: ImagePullBackOff }
+
+    Service:
+      type: object
+      required: [name, repo, image]
+      properties:
+        name: { type: string, example: orders }
+        repo: { type: string, example: "http://localhost:3000/dev/orders.git" }
+        image: { type: string, example: "localhost:5001/orders" }
+
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: Readable message. }
+        code:
+          type: string
+          description: |
+            - 400 INVALID_INPUT: malformed body, or a name that is not allowed
+            - 401 UNAUTHENTICATED: wrong password, or a missing, invalid or expired token
+            - 403 FORBIDDEN: not the owner or an admin
+            - 404 ENV_NOT_FOUND, SERVICE_NOT_FOUND
+            - 409 ENV_EXISTS: the name is taken
+            - 409 ENV_DELETING: an environment with this name is still being deleted; try again in a minute
+            - 409 ENV_LIMIT_REACHED: you already have 3 environments
+            - 409 CONFLICT: someone else changed the GitOps repository; try again
+            - 422 BRANCH_NOT_FOUND
+            - 422 INVALID_SERVICE_CONFIG: the service's .devops/testing-env.yaml is missing or wrong
+            - 422 MISSING_DEPENDENCY: a selected service needs one that is not selected
+            - 422 ROUTE_CONFLICT: two services use the same route
+            - 500 INTERNAL: unexpected; see the API's log
+            - 502 GIT_UNAVAILABLE: the Git server cannot be reached
+          enum: [INVALID_INPUT, UNAUTHENTICATED, FORBIDDEN, ENV_NOT_FOUND, SERVICE_NOT_FOUND,
+            ENV_EXISTS, ENV_DELETING, ENV_LIMIT_REACHED, CONFLICT, BRANCH_NOT_FOUND,
+            INVALID_SERVICE_CONFIG, MISSING_DEPENDENCY, ROUTE_CONFLICT, INTERNAL, GIT_UNAVAILABLE]

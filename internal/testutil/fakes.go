@@ -4,6 +4,7 @@ package testutil
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/rulyotano/testing-envs/internal/application"
 	"github.com/rulyotano/testing-envs/internal/domain"
@@ -24,11 +25,23 @@ func (f *Environments) Get(_ context.Context, name string) (*domain.Environment,
 	return nil, domain.ErrEnvironmentNotFound
 }
 
-func (f *Environments) List(context.Context) ([]*domain.Environment, error) { return f.All, f.Err }
+func (f *Environments) List(context.Context) ([]*domain.Environment, error) {
+	return append([]*domain.Environment(nil), f.All...), f.Err
+}
 
 func (f *Environments) Create(_ context.Context, env *domain.Environment, _ string) error {
 	f.All = append(f.All, env)
 	return f.Err
+}
+
+func (f *Environments) Update(_ context.Context, env *domain.Environment, _ string) error {
+	for i, old := range f.All {
+		if old.Name == env.Name {
+			f.All[i] = env
+			return f.Err
+		}
+	}
+	return domain.ErrEnvironmentNotFound
 }
 
 func (f *Environments) Delete(_ context.Context, name, _ string) error {
@@ -50,6 +63,28 @@ func (f Catalog) Get(_ context.Context, name string) (*domain.Service, error) {
 		return nil, domain.ErrServiceNotFound
 	}
 	return &svc, nil
+}
+
+func (f Catalog) List(context.Context) ([]*domain.Service, error) {
+	out := make([]*domain.Service, 0, len(f))
+	for _, svc := range f {
+		out = append(out, &svc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name }) // unsorted on purpose
+	return out, nil
+}
+
+func (f Catalog) Put(_ context.Context, svc *domain.Service, _ string) error {
+	f[svc.Name] = *svc
+	return nil
+}
+
+func (f Catalog) Delete(_ context.Context, name, _ string) error {
+	if _, ok := f[name]; !ok {
+		return domain.ErrServiceNotFound
+	}
+	delete(f, name)
+	return nil
 }
 
 // Users is an in-memory domain.UserRepository.
@@ -74,6 +109,16 @@ func (f Sources) Checkout(_ context.Context, repoURL, branch string) (applicatio
 	return files, nil
 }
 
+func (f Sources) Branches(_ context.Context, repoURL string) ([]string, error) {
+	var out []string
+	for key := range f {
+		if len(key) > len(repoURL) && key[:len(repoURL)+1] == repoURL+"@" {
+			out = append(out, key[len(repoURL)+1:])
+		}
+	}
+	return out, nil
+}
+
 // Files is an application.Source. Keys are paths.
 type Files map[string]string
 
@@ -91,4 +136,44 @@ func (f Files) ReadFile(path string, maxBytes int64) ([]byte, error) {
 		return nil, fmt.Errorf("%w: too large", domain.ErrInvalidServiceConfig)
 	}
 	return []byte(data), nil
+}
+
+// Cluster is an application.StatusReader. Err, if set, fails every call.
+type Cluster struct {
+	Observed map[string]*application.Observed
+	Err      error
+}
+
+func (f *Cluster) Get(_ context.Context, name string) (*application.Observed, error) {
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	return f.Observed[name], nil
+}
+
+func (f *Cluster) List(context.Context) ([]*application.Observed, error) {
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	out := make([]*application.Observed, 0, len(f.Observed))
+	for _, obs := range f.Observed {
+		out = append(out, obs)
+	}
+	return out, nil
+}
+
+// Registry is an application.ImageRegistry. Every image exists except those in Missing
+// ("image:tag"). Err, if set, fails every call. Calls counts the calls.
+type Registry struct {
+	Missing map[string]bool
+	Err     error
+	Calls   int
+}
+
+func (f *Registry) Exists(_ context.Context, image, tag string) (bool, error) {
+	f.Calls++
+	if f.Err != nil {
+		return false, f.Err
+	}
+	return !f.Missing[image+":"+tag], nil
 }

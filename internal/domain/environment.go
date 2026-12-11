@@ -44,6 +44,8 @@ type EnvironmentRepository interface {
 	Get(ctx context.Context, name string) (*Environment, error)
 	List(ctx context.Context) ([]*Environment, error)
 	Create(ctx context.Context, env *Environment, actor string) error
+	// Update replaces an existing environment, or returns ErrEnvironmentNotFound.
+	Update(ctx context.Context, env *Environment, actor string) error
 	Delete(ctx context.Context, name, actor string) error
 }
 

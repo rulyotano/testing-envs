@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -20,6 +21,8 @@ import (
 	"github.com/rulyotano/testing-envs/internal/application"
 	"github.com/rulyotano/testing-envs/internal/infrastructure/config"
 	"github.com/rulyotano/testing-envs/internal/infrastructure/git"
+	"github.com/rulyotano/testing-envs/internal/infrastructure/k8s"
+	"github.com/rulyotano/testing-envs/internal/infrastructure/registry"
 	"github.com/rulyotano/testing-envs/internal/infrastructure/userfile"
 	"github.com/rulyotano/testing-envs/internal/presentation"
 )
@@ -61,10 +64,16 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	cluster, err := k8s.New(cfg.KubeContext, cfg.ArgoCDNamespace)
+	if err != nil {
+		return err
+	}
+	images := registry.New(registry.Options{URL: cfg.RegistryURL, Username: cfg.RegistryUser, Password: cfg.RegistryPass})
 	creds := git.Credentials{BaseURL: cfg.GitOpsRepo, Username: cfg.GitUsername, Token: cfg.GitToken}
 	store := git.NewStore(cfg.GitOpsRepo, creds)
+	catalog, source := git.NewServiceRepository(store), git.NewSourceControl(creds)
 	envs := application.NewEnvironmentService(
-		git.NewEnvironmentRepository(store), git.NewServiceRepository(store), git.NewSourceControl(creds),
+		git.NewEnvironmentRepository(store), catalog, source, cluster, images,
 		application.EnvironmentOptions{
 			BaseDomain: cfg.BaseDomain,
 			BasePort:   cfg.BasePort,
@@ -73,18 +82,26 @@ func serve() error {
 		})
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           presentation.NewRouter(envs, auth),
+		Handler:           presentation.NewRouter(envs, application.NewCatalogService(catalog, source), auth),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var wg sync.WaitGroup
+	defer wg.Wait() // after stop: the expiry loop ends when ctx is done
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		envs.RunExpiry(ctx, cfg.ExpiryInterval)
+	}()
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	slog.Info("listening", "address", cfg.ListenAddr)
 	select {
 	case err := <-failed:
+		stop()
 		return fmt.Errorf("serving: %w", err)
 	case <-ctx.Done():
 	}

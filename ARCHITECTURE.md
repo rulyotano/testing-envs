@@ -252,6 +252,8 @@ JSON, under `/api`. All routes except login need `Authorization: Bearer <jwt>`.
 | 502 | `GIT_UNAVAILABLE` |
 | 500 | `INTERNAL` |
 
+`ENV_DELETING` means the name is free in Git, but the cluster still has its Application or namespace.
+
 Errors use the shape `{"error": "...", "code": "..."}`.
 
 **Expiry:** environments last 7 days. Every 10 minutes the API removes expired files, through the same code path as delete.
@@ -313,10 +315,13 @@ A provider-specific adapter (for example one using the GitLab API) is only anoth
 | `BASE_PORT` | `8088`; empty means 80 |
 | `GITOPS_REPO` | `http://localhost:3000/dev/argo-cd-devops.git` |
 | `GIT_USERNAME`, `GIT_TOKEN` | HTTPS credentials: write on the GitOps repo, read on service repos. Sent only to the host of `GITOPS_REPO`. |
-| `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | Optional; not needed locally |
+| `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | Optional; sent only to `REGISTRY_URL`. A registry that answers anything but found or not found, such as one that wants a token, counts as "image exists". |
 | `JWT_SECRET` | At least 32 random bytes; tokens last 8 hours |
 | `USERS_FILE` | `users.yaml`: username, bcrypt hash, role. Git-ignored. |
-| `KUBECONFIG` | Standard lookup |
+| `KUBECONFIG`, `KUBE_CONTEXT` | Standard lookup; the context defaults to the current one. Needs only get and list on Argo CD Applications, namespaces, Deployments and pods. |
+| `ARGOCD_NAMESPACE` | `argocd` (default) |
+| `REGISTRY_URL` | Optional. If set, every image check goes there, such as `http://registry:5000` from inside a container. Otherwise the registry is the first part of the image name. |
+| `EXPIRY_INTERVAL` | `10m` (default) |
 
 ### Differences from the rules files
 

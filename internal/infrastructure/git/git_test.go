@@ -79,6 +79,18 @@ func TestEnvironmentLifecycle(t *testing.T) {
 	assert.Contains(t, file, "seed: {}")
 
 	require.ErrorIs(t, repo.Create(ctx, env, "bob"), domain.ErrEnvironmentExists)
+
+	changed := *env
+	changed.Services = nil
+	require.NoError(t, repo.Update(ctx, &changed, "admin"))
+	assert.Equal(t, "admin env(null): update by admin", run(t, remote, "log", "-1", "--format=%an %s", "main"))
+	got, err = environments(remote).Get(ctx, "null")
+	require.NoError(t, err)
+	assert.Empty(t, got.Services)
+	missing := changed
+	missing.Name = "other"
+	require.ErrorIs(t, repo.Update(ctx, &missing, "admin"), domain.ErrEnvironmentNotFound)
+
 	require.NoError(t, repo.Delete(ctx, "null", "alice"))
 	require.ErrorIs(t, repo.Delete(ctx, "null", "alice"), domain.ErrEnvironmentNotFound)
 	_, err = repo.Get(ctx, "null")
@@ -175,6 +187,19 @@ func TestServiceRepository(t *testing.T) {
 	assert.Equal(t, &domain.Service{Name: "orders", Repo: "r", Image: "i"}, got)
 	_, err = repo.Get(ctx, "nope")
 	require.ErrorIs(t, err, domain.ErrServiceNotFound)
+
+	users := &domain.Service{Name: "users", Repo: "http://git/users.git", Image: "reg/users"}
+	require.NoError(t, repo.Put(ctx, users, "admin"))
+	assert.Equal(t, "admin catalog(users): save by admin", run(t, remote, "log", "-1", "--format=%an %s", "main"))
+	all, err := git.NewServiceRepository(git.NewStore(remote, git.Credentials{})).List(ctx)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []*domain.Service{got, users}, all)
+
+	require.NoError(t, repo.Delete(ctx, "orders", "admin"))
+	require.ErrorIs(t, repo.Delete(ctx, "orders", "admin"), domain.ErrServiceNotFound)
+	all, err = repo.List(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []*domain.Service{users}, all)
 }
 
 func TestCheckout(t *testing.T) {
@@ -195,6 +220,11 @@ func TestCheckout(t *testing.T) {
 	}
 	_, err := src.Checkout(ctx, remote, "nope")
 	require.ErrorIs(t, err, domain.ErrBranchNotFound)
+
+	run(t, remote, "tag", "v1", "main")
+	branches, err := src.Branches(ctx, remote)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"main", "feature/x"}, branches)
 }
 
 func TestCredentialsStayOnTheirServer(t *testing.T) {

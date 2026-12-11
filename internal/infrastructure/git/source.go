@@ -32,10 +32,9 @@ func (s *SourceControl) Checkout(ctx context.Context, repoURL, branch string) (a
 	defer cancel()
 
 	ref := plumbing.NewBranchReferenceName(branch)
-	remote := gogit.NewRemote(memory.NewStorage(), &config.RemoteConfig{Name: "origin", URLs: []string{repoURL}})
-	refs, err := remote.ListContext(ctx, &gogit.ListOptions{Auth: s.creds.For(repoURL)})
+	refs, err := s.list(ctx, repoURL)
 	if err != nil {
-		return nil, fmt.Errorf("%w: listing branches: %v", domain.ErrGitUnavailable, err)
+		return nil, err
 	}
 	found := false
 	for _, r := range refs {
@@ -65,6 +64,33 @@ func (s *SourceControl) Checkout(ctx context.Context, repoURL, branch string) (a
 		return nil, fmt.Errorf("reading commit %s: %w", head.Hash(), err)
 	}
 	return &source{commit: commit}, nil
+}
+
+// Branches implements application.SourceControl.
+func (s *SourceControl) Branches(ctx context.Context, repoURL string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	refs, err := s.list(ctx, repoURL)
+	if err != nil {
+		return nil, err
+	}
+	branches := []string{}
+	for _, r := range refs {
+		if r.Name().IsBranch() {
+			branches = append(branches, r.Name().Short())
+		}
+	}
+	return branches, nil
+}
+
+// list is "git ls-remote".
+func (s *SourceControl) list(ctx context.Context, repoURL string) ([]*plumbing.Reference, error) {
+	remote := gogit.NewRemote(memory.NewStorage(), &config.RemoteConfig{Name: "origin", URLs: []string{repoURL}})
+	refs, err := remote.ListContext(ctx, &gogit.ListOptions{Auth: s.creds.For(repoURL)})
+	if err != nil {
+		return nil, fmt.Errorf("%w: listing branches: %v", domain.ErrGitUnavailable, err)
+	}
+	return refs, nil
 }
 
 type source struct {

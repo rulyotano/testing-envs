@@ -20,6 +20,7 @@ var errorCodes = []struct {
 	{domain.ErrEnvironmentNotFound, http.StatusNotFound, "ENV_NOT_FOUND"},
 	{domain.ErrServiceNotFound, http.StatusNotFound, "SERVICE_NOT_FOUND"},
 	{domain.ErrEnvironmentExists, http.StatusConflict, "ENV_EXISTS"},
+	{domain.ErrEnvironmentDeleting, http.StatusConflict, "ENV_DELETING"},
 	{domain.ErrEnvironmentLimit, http.StatusConflict, "ENV_LIMIT_REACHED"},
 	{domain.ErrConflict, http.StatusConflict, "CONFLICT"},
 	{domain.ErrBranchNotFound, http.StatusUnprocessableEntity, "BRANCH_NOT_FOUND"},
