@@ -26,25 +26,25 @@ Files: `examples/argo-cd-devops/`.
 **Check:**
 
 - [x] `deploy/local/smoke.sh` passes.
-- [ ] Two environments run at once with separate data.
-- [ ] Changing one commit SHA rolls out only that service.
-- [ ] A SHA that does not exist fails, then recovers once corrected.
+- [x] Two environments run at once with separate data.
+- [x] Changing one commit SHA rolls out only that service.
+- [x] A SHA that does not exist fails, then recovers once corrected.
 
 ## Step 3 — API: create, list, delete
 
-- [ ] Go module, config loading that fails fast, `cmd/api`, `golangci-lint` config.
-- [ ] Domain: `Environment`, `Service`, `User`, errors, name validation.
-- [ ] `infrastructure/git`: environment repository, catalog repository, `SourceControl`. Test against bare repos in a temp directory, with no server.
-- [ ] Application: create, list, get and delete, with every validation in §7.
-- [ ] Presentation: routes, error mapping, login, JWT middleware. Owner and admin checks go in the application layer.
+- [x] Go module, config loading that fails fast, `cmd/api`, `golangci-lint` config.
+- [x] Domain: `Environment`, `Service`, `User`, errors, name validation.
+- [x] `infrastructure/git`: environment repository, catalog repository, `SourceControl`. Test against bare repos in a temp directory, with no server.
+- [x] Application: create, list, get and delete, with every validation in §7.
+- [x] Presentation: routes, error mapping, login, JWT middleware. Owner and admin checks go in the application layer.
 
 **Check:**
 
-- Unit tests cover every error code in §7, name rules, permissions, and YAML round trips (including an all-digit SHA).
-- Two clones writing at once: both changes survive, and a duplicate name returns `ENV_EXISTS`.
-- Creating with `curl` deploys a working environment; deleting removes it.
-- A second create with the same name returns `ENV_EXISTS`.
-- Another user's delete returns 403; an admin's succeeds.
+- [x] Unit tests cover every error code in §7, name rules, permissions, and YAML round trips (including an all-digit SHA).
+- [x] Two clones writing at once: both changes survive, and a duplicate name returns `ENV_EXISTS`.
+- [x] Creating with `curl` deploys a working environment; deleting removes it.
+- [x] A second create with the same name returns `ENV_EXISTS`.
+- [x] Another user's delete returns 403; an admin's succeeds.
 
 ## Step 4 — Status, update, expiry
 

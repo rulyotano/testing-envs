@@ -235,8 +235,8 @@ JSON, under `/api`. All routes except login need `Authorization: Bearer <jwt>`.
 **Create** runs these steps within the request:
 
 1. Validate the name and the owner's limit (3 environments).
-2. Look up each service in the catalog and resolve its branch to a commit SHA.
-3. Read and validate each service config and its seeds at that SHA.
+2. Look up each service in the catalog and fetch the tip of its branch.
+3. Read and validate its service config and seeds at that commit.
 4. Check that `dependsOn` is satisfied and no two services share a `route`.
 5. Commit `envs/<name>.yaml`.
 
@@ -250,6 +250,7 @@ JSON, under `/api`. All routes except login need `Authorization: Bearer <jwt>`.
 | 409 | `ENV_EXISTS`, `ENV_DELETING`, `ENV_LIMIT_REACHED`, `CONFLICT` |
 | 422 | `BRANCH_NOT_FOUND`, `INVALID_SERVICE_CONFIG`, `MISSING_DEPENDENCY`, `ROUTE_CONFLICT` |
 | 502 | `GIT_UNAVAILABLE` |
+| 500 | `INTERNAL` |
 
 Errors use the shape `{"error": "...", "code": "..."}`.
 
@@ -264,7 +265,7 @@ Follows the layers in `CLAUDE.md`.
 type EnvironmentRepository interface { // Git: envs/*.yaml
     Get(ctx context.Context, name string) (*Environment, error)
     List(ctx context.Context) ([]*Environment, error)
-    Save(ctx context.Context, env *Environment, actor string) error
+    Create(ctx context.Context, env *Environment, actor string) error
     Delete(ctx context.Context, name, actor string) error
 }
 
@@ -272,8 +273,12 @@ type EnvironmentRepository interface { // Git: envs/*.yaml
 
 // application/
 type SourceControl interface { // service repos, on any Git server
-    Branches(ctx context.Context, repoURL string) ([]Branch, error) // name and commit SHA
-    ReadFile(ctx context.Context, repoURL, commit, path string) ([]byte, error)
+    Checkout(ctx context.Context, repoURL, branch string) (Source, error) // tip of the branch
+}
+
+type Source interface { // a repository at one commit
+    Commit() string
+    ReadFile(path string, maxBytes int64) ([]byte, error)
 }
 
 type ImageRegistry interface {
@@ -295,15 +300,15 @@ type StatusReader interface { // cluster, read-only
 
 A provider-specific adapter (for example one using the GitLab API) is only another implementation of these interfaces. `go-git` has had compatibility problems with Azure DevOps, so test that before promising support.
 
-**GitOps repo:** keep one local clone. Every write runs under a mutex: pull, check, change the file, commit, push. If the push is rejected because the remote moved, reset to the remote and start again, 3 times at most, then return `CONFLICT`. Creating checks that the file does not exist (`ENV_EXISTS`); updating reads the latest file first. Reads use the same clone, pulled at most every 10 seconds. Commit message: `env(demo): create by alice`.
+**GitOps repo:** keep one clone, in memory. Every write runs under a mutex: pull, check, change the file, commit, push. If the push is rejected, reset to the remote and start again, 3 times at most, then return `CONFLICT`. Creating checks that the file does not exist (`ENV_EXISTS`); updating reads the latest file first. Reads use the same clone, pulled at most every 10 seconds. Commit message: `env(demo): create by alice`.
 
-**Service repos:** list branches with `ls-remote`. To read files, do a depth-1 fetch of the branch into memory and check that it is still at the resolved commit; if it moved, use the new commit.
+**Service repos:** `Checkout` finds the branch with `ls-remote`, then fetches its tip into memory. The commit and the files come from the same fetch, so they always match.
 
 ### Configuration
 
 | Variable | Example |
 |---|---|
-| `LISTEN_ADDR` | `:8080` |
+| `LISTEN_ADDR` | `127.0.0.1:8080` (default) |
 | `BASE_DOMAIN` | `testings.localhost` |
 | `BASE_PORT` | `8088`; empty means 80 |
 | `GITOPS_REPO` | `http://localhost:3000/dev/argo-cd-devops.git` |

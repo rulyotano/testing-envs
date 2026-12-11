@@ -10,11 +10,11 @@ metadata:
     {{- include "env.labels" . | nindent 4 }}
 spec:
   rules:
-    - host: {{ required "host is required" .Values.host }}
+    - host: {{ required "host is required" .Values.host | quote }}
       http:
         paths:
           {{- range $routed }}
-          - path: {{ .route }}
+          - path: {{ .route | quote }}
             pathType: Prefix
             backend:
               service: { name: {{ .name }}, port: { number: 80 } }

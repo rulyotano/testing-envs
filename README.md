@@ -31,10 +31,35 @@ rdctl set --kubernetes.enabled=false   # stops anything running in it; use =true
 | Delete everything, including data | `docker compose -f deploy/local/compose.yaml down -v` |
 | See environments | `docker compose -f deploy/local/compose.yaml exec k3s kubectl get applications -n argocd` |
 
+### API
+
+With the stack running (this also needs Go):
+
+```bash
+deploy/local/api.sh   # http://localhost:8080; Ctrl+C to stop
+```
+
+The users are `alice`, `bob` and `admin`; each password is the same as the username. In another terminal:
+
+```bash
+TOKEN=$(curl -s localhost:8080/api/login -d '{"username":"alice","password":"alice"}' | sed 's/.*"token":"\([^"]*\)".*/\1/')
+
+# Create; it is ready in about a minute
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/environments \
+  -d '{"name":"demo","services":[{"name":"users","branch":"main"},{"name":"orders","branch":"main"}]}'
+curl http://demo.testings.localhost:8088/orders
+
+# Delete
+curl -X DELETE -H "Authorization: Bearer $TOKEN" localhost:8080/api/environments/demo
+```
+
+Run the tests with `go test ./...`; they do not need the stack.
+
 ### Addresses
 
 | What | Where |
 |---|---|
+| API | http://localhost:8080/api |
 | Gitea | http://localhost:3000 (user `dev`, password `local-dev-only`) |
 | An environment | `http://<name>.testings.localhost:8088` |
 | Image registry | `localhost:5001` |

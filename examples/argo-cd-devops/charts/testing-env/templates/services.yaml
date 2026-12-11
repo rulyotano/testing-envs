@@ -45,7 +45,7 @@ spec:
             {{- end }}
           {{- with .healthPath }}
           readinessProbe:
-            httpGet: { path: {{ . }}, port: http }
+            httpGet: { path: {{ . | quote }}, port: http }
             periodSeconds: 3
           {{- end }}
           resources:
