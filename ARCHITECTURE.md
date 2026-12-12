@@ -310,22 +310,25 @@ A provider-specific adapter (for example one using the GitLab API) is only anoth
 
 | Variable | Example |
 |---|---|
-| `LISTEN_ADDR` | `127.0.0.1:8080` (default) |
+| `LISTEN_ADDR` | `127.0.0.1:8080` (default); `:8080` in the image |
 | `BASE_DOMAIN` | `testings.localhost` |
 | `BASE_PORT` | `8088`; empty means 80 |
 | `GITOPS_REPO` | `http://localhost:3000/dev/argo-cd-devops.git` |
 | `GIT_USERNAME`, `GIT_TOKEN` | HTTPS credentials: write on the GitOps repo, read on service repos. Sent only to the host of `GITOPS_REPO`. |
 | `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` | Optional; sent only to `REGISTRY_URL`. A registry that answers anything but found or not found, such as one that wants a token, counts as "image exists". |
-| `JWT_SECRET` | At least 32 random bytes; tokens last 8 hours |
+| `JWT_SECRET` or `JWT_SECRET_FILE` | At least 32 random bytes, or a file holding them; tokens last 8 hours |
 | `USERS_FILE` | `users.yaml`: username, bcrypt hash, role. Git-ignored. |
 | `KUBECONFIG`, `KUBE_CONTEXT` | Standard lookup; the context defaults to the current one. Needs only get and list on Argo CD Applications, namespaces, Deployments and pods. |
+| `KUBE_SERVER` | Optional. Replaces the kubeconfig's server address, such as `https://k3s:6550` from inside a container. The cluster's certificate must be valid for that name. |
 | `ARGOCD_NAMESPACE` | `argocd` (default) |
 | `REGISTRY_URL` | Optional. If set, every image check goes there, such as `http://registry:5000` from inside a container. Otherwise the registry is the first part of the image name. |
 | `EXPIRY_INTERVAL` | `10m` (default) |
+| `GIT_URL_REWRITE` | Optional. `from=to[,from=to]`: changes the start of service repository URLs before fetching, like git's `insteadOf`. Locally in a container: `http://localhost:3000/=http://gitea:3000/`. |
+| `WEB_DIR` | Optional. The built web app, served next to `/api`; `/web` in the image. |
 
 ### Differences from the rules files
 
-Where these conflict with `CLAUDE.md`, `AGENTS.md`, `.cursorrules` or `docs/rules.md`, **this document wins**:
+`CLAUDE.md`, `AGENTS.md`, `.cursorrules` and `docs/rules.md` now say the same; if they drift, **this document wins**:
 
 - No `Orchestrator` that creates Kubernetes resources; `EnvironmentRepository` plus `StatusReader` replace it.
 - No `DockerClient`; CI builds images.
@@ -344,7 +347,7 @@ Vue 3, Vite, Vue Router. Plain `fetch`, no state library.
 | Details | URL, per-service status, commit, message; redeploy, edit, delete |
 | Services (admin) | Catalog CRUD |
 
-Layout: left navigation, user menu at the top. Destructive actions ask "Sure?" inline, not in a browser dialog. The token is kept in `localStorage`; a 401 sends the user back to the login page. In development, Vite forwards `/api` to the API; in step 6 the Go binary serves the built files from the same origin, so there is no CORS.
+Layout: left navigation, user menu at the top. Destructive actions ask "Sure?" inline, not in a browser dialog. The token is kept in `localStorage`; a 401 sends the user back to the login page. In development, Vite forwards `/api` to the API. In the image, the Go binary serves the built files (`WEB_DIR`) from the same origin, so there is no CORS.
 
 ## 10. Local stack
 
@@ -355,14 +358,16 @@ Layout: left navigation, user menu at the top. Destructive actions ask "Sure?" i
 | `gitea` | Git server and CI | `localhost:3000` | `gitea:3000` |
 | `runner` | Runs CI jobs, building with the host's Docker | — | — |
 | `registry` | Images | `localhost:5001` | `localhost:5001` (mirrored to `registry:5000`) |
-| `k3s` | Kubernetes, with Argo CD and the environments | `localhost:6550` | — |
+| `k3s` | Kubernetes, with Argo CD and the environments | `localhost:6550` | `k3s:6550` |
+| `app` | The API and the web app, built from the `Dockerfile` | `localhost:8080` | — |
 
-Environments are at `http://<name>.testings.localhost:8088`. The API and the Vue dev server run on the host.
+Environments are at `http://<name>.testings.localhost:8088`. For working on the code, `deploy/local/api.sh` and `npm run dev` run the API and the web app on the host instead; `api.sh` stops the `app` container first, since both use port 8080.
 
 How the networking works:
 
 - **Image names** are `localhost:5001/...` everywhere. Docker trusts `localhost` registries without TLS, and `k3s/registries.yaml` redirects that name inside Kubernetes.
 - **Pods** do not inherit the Compose DNS, so `k3s/coredns-custom.yaml` maps `gitea` to its fixed IP.
+- **The `app` container** reaches the others by their Compose names. The catalog and image names still say `localhost`, so it sets `GIT_URL_REWRITE`, `REGISTRY_URL` and `KUBE_SERVER` (the k3s certificate already includes the name `k3s`, its hostname).
 - **Your kubeconfig is never changed.** Scripts run `kubectl` inside the k3s container; the kubeconfig for the API is `deploy/local/.state/kubeconfig.yaml`.
 
 Argo CD is the full install, so its web UI can show what each environment is doing: http://argocd.localhost:8088, without login and read-only. Single sign-on (dex) and notifications are scaled to zero to save memory.

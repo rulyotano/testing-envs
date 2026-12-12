@@ -2,15 +2,18 @@
 
 ## Project
 
-Go web application for managing dynamic testing environments backed by Docker and Kubernetes. Features auth, per-user CRUD permissions on environments.
+Go web application for managing dynamic testing environments, deployed to Kubernetes by Argo CD (GitOps). Features auth, per-user CRUD permissions on environments, and a Vue 3 frontend in `web/`.
+
+Design decisions live in [`ARCHITECTURE.md`](ARCHITECTURE.md); where it and this file disagree, it wins.
 
 ## Stack (planned)
 
 - **Language:** Go (latest stable)
 - **HTTP:** `net/http` + `chi` router (or bare stdlib if simple enough)
 - **Auth:** JWT or session-based
-- **Infra:** Docker, Kubernetes
-- **DB:** TBD — use repository interfaces so the backing store is swappable
+- **Infra:** Kubernetes + Argo CD; images built by CI
+- **Storage:** the GitOps repository (`envs/`, `catalog/`) and a users file; no database. Repository interfaces keep it swappable
+- **Frontend:** Vue 3, Vite, Vue Router, plain `fetch`
 
 ## Architecture
 
@@ -21,7 +24,7 @@ cmd/                        → entry points (main.go, wire-up only)
 internal/
   domain/                   → entities, value objects, domain errors, repository interfaces
   application/              → use cases, services, DTOs, application interfaces
-  infrastructure/           → DB repos, K8s client, Docker client, config, migrations
+  infrastructure/           → Git repos, K8s status reader, image registry, users file, config
   presentation/             → HTTP handlers, middleware, router, request/response types
 pkg/                        → reusable, import-safe utilities (no internal deps)
 ```
@@ -32,13 +35,13 @@ pkg/                        → reusable, import-safe utilities (no internal dep
 |-------|------|------------|
 | `domain/` | `Environment`, `User`, `ErrNotFound`, `Repository` interfaces | stdlib only |
 | `application/` | `EnvironmentService`, `AuthService`, request/response DTOs | `domain/` |
-| `infrastructure/` | `PostgresEnvRepo`, `K8sOrchestrator`, `DockerClient`, config | `domain/`, `application/` |
+| `infrastructure/` | `git.EnvironmentRepository`, `k8s.StatusReader`, `registry.Registry`, config | `domain/`, `application/` |
 | `presentation/` | HTTP handlers, middleware, router, JSON marshaling | `application/` |
 
 ### Interface placement
 
 - **Repository interfaces** → `domain/` (domain owns what it needs from persistence)
-- **Orchestrator / external service interfaces** → `application/` (use cases own what they call)
+- **External service interfaces** (`SourceControl`, `StatusReader`, `ImageRegistry`) → `application/` (use cases own what they call)
 - **Concrete implementations** → `infrastructure/`
 
 ## Go Conventions
@@ -85,7 +88,7 @@ pkg/                        → reusable, import-safe utilities (no internal dep
 
 ### Configuration
 
-- Load from env vars + optional config file; use `envconfig` or `viper`
+- Load from env vars (see ARCHITECTURE §8 Configuration); the stdlib is enough
 - Fail fast at startup if required config is missing
 - Never hard-code credentials; never log secrets
 
@@ -116,7 +119,7 @@ for _, tt := range tests {
 ### Integration Tests
 
 - Tag with `//go:build integration` and run with `-tags integration`
-- Use `testcontainers-go` for real DB/Docker deps in integration tests
+- Prefer real local dependencies (a bare Git repo in a temp dir, `httptest` servers, client-go fakes) over containers
 - Reset state between tests; never share mutable global state
 
 ### Test Helpers
@@ -140,14 +143,16 @@ func NewTestEnv(t *testing.T, opts ...EnvOption) *Environment { ... }
 - Use typed context key (`type ctxKey string; const ctxUserKey ctxKey = "user"`)
 - Service layer checks permissions; never trust handler-layer claims
 - Role model: `admin` can do everything; `user` can CRUD own envs only
+- Missing or invalid token → 401; valid user without permission → 403
 
-## Kubernetes / Docker
+## Kubernetes
 
-- K8s operations go through an interface in `application/` (`Orchestrator`) — swap real client with fake in tests
-- Concrete K8s/Docker clients live exclusively in `infrastructure/`
+- The API never creates Kubernetes resources: it writes `envs/<name>.yaml` to Git and Argo CD deploys it
+- It only reads the cluster, through `application.StatusReader`; swap the real client with a fake in tests
+- Concrete K8s clients live exclusively in `infrastructure/`; no Docker client (CI builds images)
 - Never call `kubectl` as subprocess; use `client-go`
 - Namespace per testing environment for isolation
-- Always set resource limits on created pods/deployments
+- The Helm chart sets resource limits on every workload
 
 ## Linting & Formatting
 
@@ -162,6 +167,6 @@ func NewTestEnv(t *testing.T, opts ...EnvOption) *Environment { ... }
 - No global mutable state
 - No skipping error checks (even `defer f.Close()` — log the error)
 - No business logic in HTTP handlers or `presentation/`
-- No direct K8s/Docker calls outside `infrastructure/`
+- No direct K8s calls outside `infrastructure/`
 - No hardcoded env-specific values (IPs, namespaces, credentials)
 - No imports that violate the dependency rule (inner layer importing outer)

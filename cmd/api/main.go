@@ -64,14 +64,18 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	cluster, err := k8s.New(cfg.KubeContext, cfg.ArgoCDNamespace)
+	cluster, err := k8s.New(cfg.KubeContext, cfg.KubeServer, cfg.ArgoCDNamespace)
 	if err != nil {
 		return err
 	}
 	images := registry.New(registry.Options{URL: cfg.RegistryURL, Username: cfg.RegistryUser, Password: cfg.RegistryPass})
 	creds := git.Credentials{BaseURL: cfg.GitOpsRepo, Username: cfg.GitUsername, Token: cfg.GitToken}
 	store := git.NewStore(cfg.GitOpsRepo, creds)
-	catalog, source := git.NewServiceRepository(store), git.NewSourceControl(creds)
+	rewrites := make([]git.Rewrite, 0, len(cfg.GitURLRewrites))
+	for _, r := range cfg.GitURLRewrites {
+		rewrites = append(rewrites, git.Rewrite{From: r.From, To: r.To})
+	}
+	catalog, source := git.NewServiceRepository(store), git.NewSourceControl(creds, rewrites...)
 	envs := application.NewEnvironmentService(
 		git.NewEnvironmentRepository(store), catalog, source, cluster, images,
 		application.EnvironmentOptions{
@@ -80,9 +84,13 @@ func serve() error {
 			MaxPerUser: 3,
 			TTL:        7 * 24 * time.Hour,
 		})
+	handler := presentation.NewRouter(envs, application.NewCatalogService(catalog, source), auth)
+	if cfg.WebDir != "" {
+		handler = presentation.WithWeb(handler, os.DirFS(cfg.WebDir))
+	}
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           presentation.NewRouter(envs, application.NewCatalogService(catalog, source), auth),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 	}
@@ -98,7 +106,7 @@ func serve() error {
 	}()
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
-	slog.Info("listening", "address", cfg.ListenAddr)
+	slog.Info("listening", "address", cfg.ListenAddr, "web", cfg.WebDir != "")
 	select {
 	case err := <-failed:
 		stop()

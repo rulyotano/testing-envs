@@ -67,6 +67,36 @@ services:
       - ./k3s/coredns-custom.yaml:/var/lib/rancher/k3s/server/manifests/coredns-custom.yaml:ro
       - k3s:/var/lib/rancher/k3s
 
+  # The API and the web app. up.sh starts it last, once its files in .state/ exist.
+  app:
+    build:
+      context: ../..
+      args:
+        VITE_ARGOCD_URL: http://argocd.localhost:8088
+    image: testing-envs-app:local
+    # The files in .state/ belong to your user and only you can read them.
+    user: root
+    depends_on: [gitea, registry, k3s]
+    environment:
+      BASE_DOMAIN: testings.localhost
+      BASE_PORT: "8088"
+      GITOPS_REPO: http://gitea:3000/dev/argo-cd-devops.git
+      GIT_USERNAME: dev
+      GIT_TOKEN: local-dev-only
+      # The catalog says localhost:3000, which is the host's name for Gitea.
+      GIT_URL_REWRITE: http://localhost:3000/=http://gitea:3000/
+      # Image names say localhost:5001; inside the network the registry is here.
+      REGISTRY_URL: http://registry:5000
+      KUBECONFIG: /state/kubeconfig.yaml
+      KUBE_CONTEXT: default
+      KUBE_SERVER: https://k3s:6550 # the kubeconfig says 127.0.0.1:6550
+      USERS_FILE: /state/users.yaml
+      JWT_SECRET_FILE: /state/jwt-secret
+      EXPIRY_INTERVAL: 1m
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./.state:/state:ro"]
+    restart: unless-stopped
+
 networks:
   default:
     name: testing-envs

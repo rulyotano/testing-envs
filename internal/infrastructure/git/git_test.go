@@ -227,6 +227,20 @@ func TestCheckout(t *testing.T) {
 	assert.ElementsMatch(t, []string{"main", "feature/x"}, branches)
 }
 
+func TestCheckoutRewritesURLs(t *testing.T) {
+	remote := newRemote(t, map[string]string{"a.txt": "hello"})
+	src := git.NewSourceControl(git.Credentials{},
+		git.Rewrite{From: "http://other.example.test/", To: "/nowhere/"},
+		git.Rewrite{From: "http://git.example.test/dev/", To: filepath.Dir(remote) + "/"},
+	)
+	got, err := src.Checkout(ctx, "http://git.example.test/dev/remote.git", "main")
+	require.NoError(t, err)
+	assert.Equal(t, run(t, remote, "rev-parse", "main"), got.Commit())
+	branches, err := src.Branches(ctx, "http://git.example.test/dev/remote.git")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"main"}, branches)
+}
+
 func TestCredentialsStayOnTheirServer(t *testing.T) {
 	creds := git.Credentials{BaseURL: "https://git.example.test/ops.git", Username: "u", Token: "t"}
 	assert.NotNil(t, creds.For("https://git.example.test/other.git"))

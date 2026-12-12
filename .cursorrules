@@ -2,14 +2,15 @@
 
 ## Context
 
-Go web app: manage Docker/K8s testing environments. Auth + per-user CRUD permissions.
+Go web app: manage testing environments, deployed to K8s by Argo CD (GitOps). Auth + per-user CRUD permissions. Vue 3 frontend in `web/`.
+ARCHITECTURE.md wins where it disagrees with these rules.
 
 ## Layer Structure
 
 ```
 domain/         entities, errors, repository interfaces  (no external deps)
-application/    use-case services, DTOs, orchestrator interfaces
-infrastructure/ DB, K8s, Docker implementations
+application/    use-case services, DTOs, external service interfaces
+infrastructure/ Git, K8s (read-only), registry, users file implementations
 presentation/   HTTP handlers, middleware, router
 ```
 
@@ -31,7 +32,7 @@ Dependency rule: `presentation → application → domain`. `infrastructure → 
 - `panic` outside main init
 - Global mutable state
 - Business logic in `presentation/`
-- K8s/Docker calls outside `infrastructure/`
+- K8s calls outside `infrastructure/`; creating cluster resources from the API
 - Skip error checks (including `defer f.Close()`)
 - Stutter in names (`env.EnvService` → `env.Service`)
 - Inner layer importing outer layer
@@ -43,9 +44,9 @@ Dependency rule: `presentation → application → domain`. `infrastructure → 
 | New entity | `internal/domain/` |
 | New use case | `internal/application/` |
 | New repository interface | `internal/domain/` |
-| New orchestrator interface | `internal/application/` |
-| New DB implementation | `internal/infrastructure/` |
-| New K8s/Docker impl | `internal/infrastructure/` |
+| New external service interface | `internal/application/` |
+| New storage implementation | `internal/infrastructure/` |
+| New K8s read | `internal/infrastructure/k8s` |
 | New HTTP handler | `internal/presentation/` |
 
 ## Test Pattern
@@ -93,7 +94,8 @@ func (h *Handler) CreateEnvironment(w http.ResponseWriter, r *http.Request) {
 
 ```
 ErrNotFound       → 404
-ErrUnauthorized   → 403
+ErrUnauthenticated → 401
+ErrForbidden      → 403
 ErrInvalidInput   → 400
 all others        → 500
 ```

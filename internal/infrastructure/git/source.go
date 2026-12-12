@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	gogit "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -18,18 +19,34 @@ import (
 
 // SourceControl implements application.SourceControl.
 type SourceControl struct {
-	creds Credentials
+	creds    Credentials
+	rewrites []Rewrite
 }
 
-// NewSourceControl returns a SourceControl.
-func NewSourceControl(creds Credentials) *SourceControl {
-	return &SourceControl{creds: creds}
+// Rewrite replaces the start of repository URLs, like git's url.<base>.insteadOf. It is for
+// when the API reaches the Git server under another name than the one in the catalog, such as
+// http://gitea:3000/ for http://localhost:3000/ inside a container.
+type Rewrite struct{ From, To string }
+
+// NewSourceControl returns a SourceControl. The first matching rewrite applies.
+func NewSourceControl(creds Credentials, rewrites ...Rewrite) *SourceControl {
+	return &SourceControl{creds: creds, rewrites: rewrites}
+}
+
+func (s *SourceControl) rewrite(repoURL string) string {
+	for _, r := range s.rewrites {
+		if rest, ok := strings.CutPrefix(repoURL, r.From); ok {
+			return r.To + rest
+		}
+	}
+	return repoURL
 }
 
 // Checkout implements application.SourceControl.
 func (s *SourceControl) Checkout(ctx context.Context, repoURL, branch string) (application.Source, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	repoURL = s.rewrite(repoURL)
 
 	ref := plumbing.NewBranchReferenceName(branch)
 	refs, err := s.list(ctx, repoURL)
@@ -70,7 +87,7 @@ func (s *SourceControl) Checkout(ctx context.Context, repoURL, branch string) (a
 func (s *SourceControl) Branches(ctx context.Context, repoURL string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	refs, err := s.list(ctx, repoURL)
+	refs, err := s.list(ctx, s.rewrite(repoURL))
 	if err != nil {
 		return nil, err
 	}

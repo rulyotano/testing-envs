@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -278,4 +279,37 @@ func TestOpenAPIMatchesRouter(t *testing.T) {
 		return nil
 	}))
 	assert.Equal(t, routed, documented)
+}
+
+func TestWithWeb(t *testing.T) {
+	dir := fstest.MapFS{
+		"index.html":         {Data: []byte("<html>app</html>")},
+		"assets/app-1a2b.js": {Data: []byte("console.log(1)")},
+	}
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("api")) })
+	h := presentation.WithWeb(api, dir)
+
+	tests := []struct {
+		name, method, path, body, cache string
+		status                          int
+	}{
+		{"api", http.MethodPost, "/api/login", "api", "", http.StatusOK},
+		{"root", http.MethodGet, "/", "<html>app</html>", "no-cache", http.StatusOK},
+		{"app route", http.MethodGet, "/environments/demo", "<html>app</html>", "no-cache", http.StatusOK},
+		{"asset", http.MethodGet, "/assets/app-1a2b.js", "console.log(1)", "public, max-age=31536000, immutable", http.StatusOK},
+		{"directory", http.MethodGet, "/assets/", "<html>app</html>", "no-cache", http.StatusOK},
+		{"escape", http.MethodGet, "/../../etc/passwd", "", "", http.StatusBadRequest},
+		{"post outside api", http.MethodPost, "/environments", "", "", http.StatusMethodNotAllowed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
+			assert.Equal(t, tt.status, rec.Code)
+			if tt.body != "" {
+				assert.Equal(t, tt.body, rec.Body.String())
+			}
+			assert.Equal(t, tt.cache, rec.Header().Get("Cache-Control"))
+		})
+	}
 }

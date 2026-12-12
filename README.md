@@ -8,13 +8,15 @@ This project is a framework to create dynamic testing environments that helps bo
 
 ## Run it locally
 
-The local stack runs a Git server with CI (Gitea), an image registry, and Kubernetes with Argo CD. It deploys two example services from `examples/`.
+The local stack runs the app, a Git server with CI (Gitea), an image registry, and Kubernetes with Argo CD. It deploys example services from `examples/`.
 
 ### Requirements
 
 - Docker with Compose, Git and curl, on macOS or Linux.
 - About 4 GB of memory for Docker, with nothing else running in it.
-- These ports free on `localhost`: 3000, 5001, 6550, 8088.
+- These ports free on `localhost`: 3000, 5001, 6550, 8080, 8088.
+
+Nothing else is needed: the app is built inside Docker. Go and Node.js are only for working on the code.
 
 With Rancher Desktop, turn off its built-in Kubernetes. The stack brings its own, and 4 GB is not enough for both:
 
@@ -26,22 +28,26 @@ rdctl set --kubernetes.enabled=false   # stops anything running in it; use =true
 
 | To | Run |
 |---|---|
-| Start, or push changes made under `examples/` | `deploy/local/up.sh` |
+| Start (about 5 minutes the first time), or rebuild the app and push changes made under `examples/` | `deploy/local/up.sh` |
 | Test everything end to end | `deploy/local/smoke.sh` |
 | Stop, keeping data | `docker compose -f deploy/local/compose.yaml stop` |
 | Delete everything, including data | `docker compose -f deploy/local/compose.yaml down -v` |
 | See environments | Open http://argocd.localhost:8088, or `docker compose -f deploy/local/compose.yaml exec k3s kubectl get applications -n argocd` |
 | Get into K8s cluster | `docker compose -f deploy/local/compose.yaml exec -it k3s sh` |
 
+### Use it
+
+Open **http://localhost:8080** and sign in as `alice`, `bob` or `admin`; each password is the same as the username.
+
+- **Everyone:** see all environments, and filter to their own; create up to 3.
+- **The owner:** redeploy, edit (change services or branches) and delete their environments. Redeploy and edit also extend it by 7 days.
+- **Admin:** all of that on anyone's environment, plus the **Services** page to add, change and remove services in the catalog.
+
+To add your own service, follow [docs/add-a-service.md](docs/add-a-service.md).
+
 ### API
 
-With the stack running (this also needs Go):
-
-```bash
-deploy/local/api.sh   # http://localhost:8080; Ctrl+C to stop
-```
-
-The users are `alice`, `bob` and `admin`; each password is the same as the username. In another terminal:
+The same address serves the API. For example:
 
 ```bash
 TOKEN=$(curl -s localhost:8080/api/login -d '{"username":"alice","password":"alice"}' | sed 's/.*"token":"\([^"]*\)".*/\1/')
@@ -65,29 +71,22 @@ To redeploy new commits, or extend an environment by 7 days, send its services a
 
 Run the tests with `go test ./...`; they do not need the stack.
 
-### Web app
+### Working on the code
 
-With the API running (this also needs Node.js 20 or later), in another terminal:
+`up.sh` runs the app from the `Dockerfile`. To change it with fast reloads, run it from source instead (needs Go and Node.js 20 or later):
 
 ```bash
-cd web
-npm install   # first time only
-npm run dev   # http://localhost:5173
+deploy/local/api.sh   # the API on :8080; stops the app container first. Ctrl+C to stop
+cd web && npm install && npm run dev   # the web app on http://localhost:5173, forwarding /api to :8080
 ```
 
-Sign in with the same users. The dev server forwards `/api` to `localhost:8080`; set `API_URL` to point it elsewhere. The "open in Argo CD" link on the details page comes from `VITE_ARGOCD_URL` in `web/.env.development`.
-
-What each user can do:
-
-- **Everyone:** see all environments, and filter to their own; create up to 3.
-- **The owner:** redeploy, edit (change services or branches) and delete their environments. Redeploy and edit also extend it by 7 days.
-- **Admin:** all of that on anyone's environment, plus the **Services** page to add, change and remove services in the catalog.
+`up.sh` starts the container again. The "open in Argo CD" link comes from `VITE_ARGOCD_URL` (`web/.env.development`, or a build argument in `deploy/local/compose.yaml`).
 
 ### Addresses
 
 | What | Where |
 |---|---|
-| Web app | http://localhost:5173 |
+| App | http://localhost:8080 |
 | API | http://localhost:8080/api |
 | Gitea | http://localhost:3000 (user `dev`, password `local-dev-only`) |
 | Argo CD | http://argocd.localhost:8088 (no login, read-only) |

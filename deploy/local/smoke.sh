@@ -51,7 +51,7 @@ name: $NAME
 owner: smoke
 host: $NAME.testings.localhost
 createdAt: "2026-01-01T00:00:00Z"
-expiresAt: "2026-01-08T00:00:00Z"
+expiresAt: "2099-01-01T00:00:00Z" # far ahead, or the API's expiry deletes it at once
 services:
   - name: users
     branch: main

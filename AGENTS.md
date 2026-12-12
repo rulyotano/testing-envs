@@ -4,7 +4,9 @@ Instructions for AI agents (Claude Code, Cursor, Copilot, Codex, etc.) working i
 
 ## Project Summary
 
-Go web application to create and manage dynamic testing environments backed by Docker and Kubernetes. Users authenticate, then create/view/update/delete environments based on role permissions.
+Go web application to create and manage dynamic testing environments, deployed to Kubernetes by Argo CD (GitOps). Users authenticate, then create/view/update/delete environments based on role permissions. Vue 3 frontend in `web/`.
+
+Design decisions live in [`ARCHITECTURE.md`](ARCHITECTURE.md); where it and this file disagree, it wins.
 
 ## Repository Layout
 
@@ -12,8 +14,8 @@ Go web application to create and manage dynamic testing environments backed by D
 cmd/                        entry points (wire-up only)
 internal/
   domain/                   entities, value objects, domain errors, repository interfaces
-  application/              use-case services, DTOs, orchestrator interfaces
-  infrastructure/           DB repos, K8s client, Docker client, config, migrations
+  application/              use-case services, DTOs, external service interfaces
+  infrastructure/           Git repos, K8s status reader, image registry, users file, config
   presentation/             HTTP handlers, middleware, router, JSON types
 pkg/                        shared utilities (no internal deps)
 ```
@@ -34,10 +36,10 @@ Inner layers never import outer. Compiler enforces this via `internal/`.
 |-----------|---------------------|
 | New entity or domain error | `domain/` |
 | New use case | `application/` service |
-| New external interface (repo, orchestrator) | Interface in `domain/` or `application/`; impl in `infrastructure/` |
+| New external interface (repository, source control, registry) | Interface in `domain/` or `application/`; impl in `infrastructure/` |
 | New HTTP endpoint | Handler in `presentation/`; thin, delegates to `application/` |
-| New DB query | `infrastructure/` repository implementation |
-| New K8s / Docker op | `infrastructure/`; called via interface from `application/` |
+| New stored data | `infrastructure/git` repository (files in the GitOps repo) |
+| New K8s read | `infrastructure/k8s`; called via `StatusReader` from `application/`. The API never writes to the cluster |
 | Auth / permission change | Middleware in `presentation/` + permission check in `application/` service |
 
 ## Code Style (Go)
@@ -66,10 +68,11 @@ Inner layers never import outer. Compiler enforces this via `internal/`.
 - `admin`: full CRUD on all environments
 - `user`: CRUD on own environments only
 - Permission checks live in `application/` service, not in `presentation/`
+- Missing or invalid token → 401; valid user without permission → 403
 
 ## Never Do
 
-- Call K8s / Docker APIs outside `infrastructure/`
+- Call K8s APIs outside `infrastructure/`, or create cluster resources from the API (Argo CD does that)
 - Store secrets in code or config files committed to git
 - Skip error checks
 - Add business logic to HTTP handlers

@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/rulyotano/testing-envs/internal/application"
 )
@@ -39,11 +40,13 @@ type StatusReader struct {
 }
 
 // New connects using a kubeconfig, found the standard way (KUBECONFIG, then ~/.kube/config).
-// An empty context means the kubeconfig's current one.
-func New(kubeContext, argoCDNamespace string) (*StatusReader, error) {
+// An empty context means the kubeconfig's current one. A server, if set, replaces the
+// kubeconfig's address, for when the API reaches the cluster under another name; the
+// cluster's certificate must be valid for that name too.
+func New(kubeContext, server, argoCDNamespace string) (*StatusReader, error) {
 	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
 		clientcmd.NewDefaultClientConfigLoadingRules(),
-		&clientcmd.ConfigOverrides{CurrentContext: kubeContext},
+		&clientcmd.ConfigOverrides{CurrentContext: kubeContext, ClusterInfo: clientcmdapi.Cluster{Server: server}},
 	).ClientConfig()
 	if err != nil {
 		return nil, fmt.Errorf("loading kubeconfig: %w", err)

@@ -3,9 +3,13 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
+# Built first: compiling needs about 1.5 GB, which is free before Kubernetes starts.
+echo "== App image"
+compose build -q app
+
 echo "== Containers"
 mkdir -p "$HERE/.state"
-compose up -d
+compose up -d gitea runner registry k3s
 wait_for 120 "Gitea" curl -fsS http://localhost:3000/api/healthz
 wait_for 180 "Kubernetes" kc get --raw /readyz
 
@@ -59,9 +63,16 @@ kc apply -f - <"$HERE/k3s/argocd-ui.yaml"
 kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/appproject.yaml"
 kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/applicationset.yaml"
 
+echo "== App"
+ensure_app_state compose run --rm --no-deps -T app hash
+compose up -d app
+wait_for 60 "API" curl -fsS http://localhost:8080/api/docs
+
 cat <<MSG
 
 Ready.
+  App           http://localhost:8080   (alice, bob or admin; the password is the username)
+  API docs      http://localhost:8080/api/docs
   Gitea         http://localhost:3000   ($GIT_USER / $GIT_PASSWORD)
   Argo CD       http://argocd.localhost:8088   (no login, read-only)
   Environments  http://<name>.testings.localhost:8088

@@ -60,10 +60,10 @@ Files: `examples/argo-cd-devops/`.
 **Check:**
 
 - [x] Table test with one case per row of §6, plus "healthy but old image" giving `Deploying`.
-- [x] Status goes `Pending` → `Deploying` → `Ready`, then `Deleting` → 404. *(Live: `Pending` → `Deploying`, then `Deleting` → 404; `Ready` was seen on existing environments.)*
+- [x] Status goes `Pending` → `Deploying` → `Ready`, then `Deleting` → 404. *(Live, from the app container: `Pending` 15 s → `Deploying` 15 s → `Ready`, then `Deleting` 30 s → 404.)*
 - [ ] Push to a branch, then redeploy: never `Ready` until the new commit is live. *(Unit tested; not yet run live.)*
 - [x] With the cluster stopped, listing still works and shows `Unknown`.
-- [ ] Set `expiresAt` in the past: the environment is removed. *(Unit tested; not yet run live.)*
+- [x] Set `expiresAt` in the past: the environment is removed. *(Live: the app container deleted one within a minute, commit `delete by expiry`.)*
 - [x] A test fails if `openapi.yaml` and the router list different routes.
 - [ ] From Swagger UI, log in, then create and delete an environment. *(The page loads with every route; not yet clicked through.)*
 
@@ -75,14 +75,16 @@ The open live checks each need room for one more environment: with 4 GB, the sta
 
 **Check:** in a browser, two users and an admin can complete every requirement in §1.
 
-Checked in the browser: login, list and "only mine", details, edit form, redeploy by an admin on another user's environment, catalog add and delete, and create errors. Not yet checked there: a successful create and delete, because the local VM had no memory for a fifth environment (both are covered by the smoke test through the API).
+Checked in the browser: login, list and "only mine", details, edit form, redeploy by an admin on another user's environment, catalog add and delete, and create errors. The details page followed a full create → `Ready` → delete → gone; that create and delete were sent through the API, because the browser automation stopped delivering clicks.
 
 ## Step 6 — Wrap-up
 
-- [ ] README: how to run everything from a clean machine.
-- [ ] Bring the rules files in line with §8 "Differences from the rules files".
+- [x] One image (`Dockerfile`): the Go API also serves the built web app (`WEB_DIR`).
+- [x] `app` service in `deploy/local/compose.yaml`; `up.sh` builds it before Kubernetes starts and runs it last. Inside the network it uses `GIT_URL_REWRITE`, `REGISTRY_URL` and `KUBE_SERVER`.
+- [x] README: how to run everything from a clean machine; `api.sh` and `npm run dev` for working on the code.
+- [x] Bring the rules files in line with §8 "Differences from the rules files".
 
-**Check:** someone else gets a running environment using only the README.
+**Check:** someone else gets a running environment using only the README. *(`up.sh` built and started the app, and the smoke test passed, on a stack that had just been reset. Not yet tried on another machine.)*
 
 ## Assumed values
 

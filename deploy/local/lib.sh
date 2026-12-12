@@ -34,3 +34,27 @@ wait_for() {
   done
   echo " ok"
 }
+
+# ensure_app_state <command that hashes a password from stdin...>
+# Creates the API's users file and JWT secret in .state/, once. The users are alice, bob and
+# admin; each password is the same as the username.
+ensure_app_state() {
+  local state="$HERE/.state" user role hash
+  mkdir -p "$state"
+  if [[ ! -s "$state/users.yaml" ]]; then
+    {
+      echo "users:"
+      for user in alice bob admin; do
+        role=user
+        if [[ $user == admin ]]; then role=admin; fi
+        hash="$(echo "$user" | "$@")"
+        echo "  - {username: $user, role: $role, passwordHash: '$hash'}"
+      done
+    } >"$state/users.yaml.tmp"
+    chmod 600 "$state/users.yaml.tmp"
+    mv "$state/users.yaml.tmp" "$state/users.yaml"
+  fi
+  if [[ ! -s "$state/jwt-secret" ]]; then
+    (umask 077 && head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$state/jwt-secret")
+  fi
+}

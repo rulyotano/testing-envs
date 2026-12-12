@@ -1,14 +1,14 @@
 # Development Rules
 
-Conventions for this project. All contributors (human and AI) follow these.
+Conventions for this project. All contributors (human and AI) follow these. Design decisions live in [`ARCHITECTURE.md`](../ARCHITECTURE.md); where it and this file disagree, it wins.
 
 ## Architecture — 4-Layer Clean Architecture
 
 ```
 internal/
   domain/          core: entities, value objects, errors, repository interfaces
-  application/     use cases: services, DTOs, orchestrator interfaces
-  infrastructure/  external: DB, K8s, Docker, config, migrations
+  application/     use cases: services, DTOs, external service interfaces
+  infrastructure/  external: Git, K8s (read-only), image registry, users file, config
   presentation/    delivery: HTTP handlers, middleware, router, JSON types
 ```
 
@@ -28,7 +28,7 @@ No inner layer imports an outer layer. Violations are architecture bugs.
 |----------------|----------|
 | `EnvironmentRepository` | `domain/` — domain owns its persistence contract |
 | `UserRepository` | `domain/` |
-| `Orchestrator` (K8s/Docker) | `application/` — use cases own what they orchestrate |
+| `SourceControl`, `StatusReader`, `ImageRegistry` | `application/` — use cases own what they call |
 | Concrete implementations | `infrastructure/` |
 
 ## Go Idioms
@@ -57,10 +57,10 @@ type EnvironmentRepository interface {
     Delete(ctx context.Context, id string) error
 }
 
-// In application/ — orchestration contract
-type Orchestrator interface {
-    ProvisionEnvironment(ctx context.Context, env *domain.Environment) error
-    TeardownEnvironment(ctx context.Context, envID string) error
+// In application/ — read-only view of the cluster; Argo CD deploys from Git
+type StatusReader interface {
+    Get(ctx context.Context, name string) (*Observed, error)
+    List(ctx context.Context) ([]*Observed, error)
 }
 ```
 
@@ -106,7 +106,7 @@ Mapping lives in `presentation/` — `application/` and `domain/` know nothing a
 
 ```
 ErrNotFound       → 404
-ErrUnauthorized   → 403
+ErrUnauthenticated → 401
 ErrForbidden      → 403
 ErrInvalidInput   → 400
 ErrConflict       → 409
@@ -150,7 +150,7 @@ func (f *FakeEnvironmentRepository) Get(ctx context.Context, id string) (*domain
 
 - Build tag: `//go:build integration`
 - Run: `go test -tags integration ./...`
-- Use `testcontainers-go` for real infrastructure (Postgres, etc.)
+- Prefer real local dependencies (a bare Git repo in a temp dir, `httptest` servers, client-go fakes); the full stack is tested by `deploy/local/smoke.sh`
 - Each test is self-contained: setup → act → assert → cleanup
 
 ### Benchmarks
@@ -167,14 +167,14 @@ func (f *FakeEnvironmentRepository) Get(ctx context.Context, id string) (*domain
 - Env vars for all credentials; no secrets in committed files
 - Namespace K8s resources per environment for blast-radius isolation
 
-## Kubernetes / Docker
+## Kubernetes
 
-- All K8s operations through `application.Orchestrator` interface
-- Concrete implementation in `infrastructure/k8s/`
+- The API never creates cluster resources: it writes `envs/<name>.yaml` to Git, and Argo CD deploys it with the Helm chart
+- It reads the cluster only through `application.StatusReader`; implementation in `infrastructure/k8s/`
 - Use `client-go`, never shell out to `kubectl`
-- Set CPU + memory limits on every workload created
-- Label all created resources: `app=testing-envs`, `owner=<user-id>`
-- Deleting an environment must delete its entire namespace
+- The Helm chart sets CPU + memory limits on every workload
+- The chart labels all resources `app=testing-envs`
+- Deleting an environment removes its file; Argo CD then deletes its whole namespace
 
 ## Commits & PRs
 
