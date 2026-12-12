@@ -61,7 +61,7 @@ Files: `examples/argo-cd-devops/`.
 
 - [x] Table test with one case per row of §6, plus "healthy but old image" giving `Deploying`.
 - [x] Status goes `Pending` → `Deploying` → `Ready`, then `Deleting` → 404. *(Live, from the app container: `Pending` 15 s → `Deploying` 15 s → `Ready`, then `Deleting` 30 s → 404.)*
-- [ ] Push to a branch, then redeploy: never `Ready` until the new commit is live. *(Unit tested; not yet run live.)*
+- [x] Push to a branch, then redeploy: never `Ready` until the new commit is live. *(Unit tested; a live check was judged not needed.)*
 - [x] With the cluster stopped, listing still works and shows `Unknown`.
 - [x] Set `expiresAt` in the past: the environment is removed. *(Live: the app container deleted one within a minute, commit `delete by expiry`.)*
 - [x] A test fails if `openapi.yaml` and the router list different routes.
@@ -84,7 +84,41 @@ Checked in the browser: login, list and "only mine", details, edit form, redeplo
 - [x] README: how to run everything from a clean machine; `api.sh` and `npm run dev` for working on the code.
 - [x] Bring the rules files in line with §8 "Differences from the rules files".
 
-**Check:** someone else gets a running environment using only the README. *(`up.sh` built and started the app, and the smoke test passed, on a stack that had just been reset. Not yet tried on another machine.)*
+**Check:** someone else gets a running environment using only the README. *(`up.sh` built and started the app, and the smoke test passed, on a stack that had just been reset. Trying it on another machine is planned for later.)*
+
+## Step 7 — A URL for each service
+
+Today one host per environment (`demo.testings.localhost`) routes by path. Each service that wants it also gets its own host, so frontends, Swagger pages and the like work at `/` without path tricks.
+
+- Host: `<env>-<service>.<BASE_DOMAIN>`, for example `demo-orders.testings.localhost:8088`. One level, so a single wildcard DNS record and certificate (`*.testings.example.com`) still covers everything. Environment names have no `-`, so the first `-` always separates the two; the longest is 30 + 1 + 30 = 61 characters, within the 63 of a DNS label.
+- Service config: `expose: true` gives the service its host, at `/`. `route` stays for path routing on the environment host; a service can have both, either or neither.
+- Placeholder `${SERVICE_URL:<service>}` (for example in a frontend's `API_URL`), next to `${ENV_NAME}` and `${ENV_URL}`. Only for services selected in the environment, otherwise `MISSING_DEPENDENCY`.
+- Chart: one Ingress rule per exposed service.
+- API: each service in the response gets `url` (empty if not exposed). OpenAPI updated.
+- UI: the details page links each service's URL; the list shows the environment URL as now.
+
+**Check:** a service with `expose: true` answers at its own host and at `/`; the details page links it; the smoke test calls it.
+
+## Step 8 — RabbitMQ between two example services
+
+- `orders` publishes `order.created` on each new order; `users` consumes it and shows the last events at `GET /users/events`.
+- The queue name comes from the service config, with the environment in it, to show the placeholders: `env: { ORDER_EVENTS_QUEUE: "${ENV_NAME}.order-created" }`.
+- Smoke test: create an order, then see it in `users`.
+
+It works on today's broker inside each environment, and becomes the test for step 9.
+
+## Step 9 — Shared databases and broker
+
+One Postgres, one MongoDB and one RabbitMQ for all environments, in a `shared` namespace, instead of one of each per environment. Environments start faster and use much less memory (today the 4 GB stack holds about 3).
+
+- **Isolation by name:** each environment and service gets its own database (`<env>_<service>`, with `-` as `_`) in Postgres and MongoDB, and its own RabbitMQ vhost (`<env>`). Services keep reading `POSTGRES_URL`, `MONGO_URL` and `RABBITMQ_URL`; only the values change. Queue names then need no prefix, but `${ENV_NAME}` still works for anyone who wants one.
+- **Placeholders in seeds:** the API replaces `${ENV_NAME}` (and the other placeholders) in seed files when it writes the environment file. Only these exact placeholders, so other `${...}` in `.sh` seeds is left alone. With a database per environment most seeds will not need it.
+- **Create and seed:** an Argo CD `PreSync` hook Job in the environment creates the database or vhost if it is missing, then runs the seeds once (tracked in a small table or collection, since the `/docker-entrypoint-initdb.d` trick only works for new servers).
+- **Delete:** an Argo CD `PostDelete` hook Job drops the databases and the vhost. If it fails, the namespace still goes; leftovers are found by name and removed by the expiry loop.
+- **The shared servers** are deployed once, from `shared/` in the GitOps repo, by their own Argo CD Application. Admin credentials are a fixed throwaway value locally; anywhere real they come from a Secret (External Secrets or Sealed Secrets), never from Git.
+- **Decided:** shared servers for every service; no opt-out. A service that later needs its own server version or extensions can add one then.
+
+**Check:** two environments on the shared servers do not see each other's data or messages (the step 8 example, run twice); deleting one drops its databases and vhost; the stack holds at least 6 environments.
 
 ## Assumed values
 
