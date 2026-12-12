@@ -344,7 +344,7 @@ Vue 3, Vite, Vue Router. Plain `fetch`, no state library.
 | Details | URL, per-service status, commit, message; redeploy, edit, delete |
 | Services (admin) | Catalog CRUD |
 
-Layout: left navigation, user menu at the top.
+Layout: left navigation, user menu at the top. Destructive actions ask "Sure?" inline, not in a browser dialog. The token is kept in `localStorage`; a 401 sends the user back to the login page. In development, Vite forwards `/api` to the API; in step 6 the Go binary serves the built files from the same origin, so there is no CORS.
 
 ## 10. Local stack
 

@@ -65,10 +65,29 @@ To redeploy new commits, or extend an environment by 7 days, send its services a
 
 Run the tests with `go test ./...`; they do not need the stack.
 
+### Web app
+
+With the API running (this also needs Node.js 20 or later), in another terminal:
+
+```bash
+cd web
+npm install   # first time only
+npm run dev   # http://localhost:5173
+```
+
+Sign in with the same users. The dev server forwards `/api` to `localhost:8080`; set `API_URL` to point it elsewhere. The "open in Argo CD" link on the details page comes from `VITE_ARGOCD_URL` in `web/.env.development`.
+
+What each user can do:
+
+- **Everyone:** see all environments, and filter to their own; create up to 3.
+- **The owner:** redeploy, edit (change services or branches) and delete their environments. Redeploy and edit also extend it by 7 days.
+- **Admin:** all of that on anyone's environment, plus the **Services** page to add, change and remove services in the catalog.
+
 ### Addresses
 
 | What | Where |
 |---|---|
+| Web app | http://localhost:5173 |
 | API | http://localhost:8080/api |
 | Gitea | http://localhost:3000 (user `dev`, password `local-dev-only`) |
 | Argo CD | http://argocd.localhost:8088 (no login, read-only) |

@@ -71,9 +71,11 @@ The open live checks each need room for one more environment: with 4 GB, the sta
 
 ## Step 5 — Frontend
 
-- [ ] Scaffold `web/` with a dev proxy to the API; build the views in §9.
+- [x] Scaffold `web/` with a dev proxy to the API; build the views in §9.
 
 **Check:** in a browser, two users and an admin can complete every requirement in §1.
+
+Checked in the browser: login, list and "only mine", details, edit form, redeploy by an admin on another user's environment, catalog add and delete, and create errors. Not yet checked there: a successful create and delete, because the local VM had no memory for a fifth environment (both are covered by the smoke test through the API).
 
 ## Step 6 — Wrap-up
 
