@@ -8,7 +8,15 @@ This project is a framework to create dynamic testing environments that helps bo
 
 ## Run it locally
 
-The local stack runs the app, a Git server with CI (Gitea), an image registry, and Kubernetes with Argo CD. It deploys example services from `examples/`.
+The local stack runs the app, a Git server with CI (Gitea), an image registry, and Kubernetes with Argo CD. It deploys example services from `examples/`:
+
+| Service | What it shows |
+|---|---|
+| `users` | Go API with MongoDB and a seed |
+| `orders` | Go API with Postgres, RabbitMQ, and a call to `users` |
+| `web` | A frontend: nginx serves a page and forwards `/api/orders` and `/api/users` to the services, so the page needs no per-environment build and no CORS |
+
+Create an environment with all three and open the `web` URL from its details page.
 
 ### Requirements
 
@@ -42,6 +50,8 @@ Open **http://localhost:8080** and sign in as `alice`, `bob` or `admin`; each pa
 - **Everyone:** see all environments, and filter to their own; create up to 3.
 - **The owner:** redeploy, edit (change services or branches) and delete their environments. Redeploy and edit also extend it by 7 days.
 - **Admin:** all of that on anyone's environment, plus the **Services** page to add, change and remove services in the catalog.
+
+Each environment is at `http://<name>.testings.localhost:8088`. Each service also has its own address, `http://<name>-<service>.testings.localhost:8088`, serving from `/`; the details page links it.
 
 To add your own service, follow [docs/add-a-service.md](docs/add-a-service.md).
 

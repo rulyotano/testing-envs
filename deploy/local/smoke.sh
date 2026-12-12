@@ -38,9 +38,10 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== Images built by CI"
-USERS="$(head_of users)" ORDERS="$(head_of orders)"
+USERS="$(head_of users)" ORDERS="$(head_of orders)" WEB="$(head_of web)"
 wait_for 600 "users:${USERS:0:8}" image_exists users "$USERS"
 wait_for 600 "orders:${ORDERS:0:8}" image_exists orders "$ORDERS"
+wait_for 600 "web:${WEB:0:8}" image_exists web "$WEB"
 
 echo "== Create $NAME"
 lgit clone -q "$GIT_PUSH_URL/argo-cd-devops.git" "$REPO"
@@ -60,6 +61,7 @@ services:
     port: 8080
     healthPath: /health
     route: /users
+    host: $NAME-users.testings.localhost
     mongo:
       seed:
         01-init.js: |
@@ -71,11 +73,19 @@ $(indent "$EXAMPLES/services/users/.devops/seed/01-init.js")
     port: 8080
     healthPath: /health
     route: /orders
+    host: $NAME-orders.testings.localhost
     postgres:
       seed:
         01-init.sql: |
 $(indent "$EXAMPLES/services/orders/.devops/seed/01-init.sql")
     rabbitmq: true
+  - name: web
+    branch: main
+    commit: "$WEB"
+    image: $REGISTRY/web
+    port: 8080
+    healthPath: /health
+    host: $NAME-web.testings.localhost
 YAML
 push "smoke: create $NAME"
 wait_for 420 "environment answers" get /orders
@@ -85,6 +95,18 @@ echo "  $BODY"
 grep -q '"user":"Ada"' <<<"$BODY"       # Postgres seed + orders -> users -> Mongo seed
 grep -q '"rabbitmq":"ok"' <<<"$BODY"
 grep -q "\"commit\":\"$ORDERS\"" <<<"$BODY"
+# Each service on its own host, from /
+for svc in users orders; do
+  curl -fsS -m 15 "http://$NAME-$svc.testings.localhost:8088/" | grep -q "\"service\":\"$svc\""
+  echo "  http://$NAME-$svc.testings.localhost:8088/ is $svc"
+done
+curl -fsS -m 15 "http://$NAME-users.testings.localhost:8088/users" | grep -q '"Ada"'
+# The frontend: its page, and the API calls it forwards to orders and users
+WEB_URL="http://$NAME-web.testings.localhost:8088"
+curl -fsS -m 15 "$WEB_URL/" | grep -q "<title>Demo shop</title>"
+curl -fsS -m 15 "$WEB_URL/api/orders" | grep -q '"user":"Ada"'
+curl -fsS -m 15 "$WEB_URL/api/users" | grep -q '"name":"Ada"'
+echo "  $WEB_URL/ serves the page and forwards /api/orders and /api/users"
 healthy() { [[ "$(kc get application -n argocd "env-$NAME" -o jsonpath='{.status.sync.status}/{.status.health.status}')" == Synced/Healthy ]]; }
 wait_for 120 "Argo CD reports Synced/Healthy" healthy
 echo "  images: $(kc get application -n argocd "env-$NAME" -o jsonpath='{.status.summary.images}')"

@@ -58,7 +58,7 @@ port: 8080
 healthPath: /health
 route: /api
 dependsOn: [users]
-env: {SELF: "${ENV_URL}/api", NAME: "${ENV_NAME}", PRICE: "$5"}
+env: {SELF: "${ENV_URL}/api", NAME: "${ENV_NAME}", PRICE: "$5", USERS: "${SERVICE_URL:users}/v1"}
 postgres: {seed: [db/01.sql]}
 rabbitmq: true
 `,
@@ -76,13 +76,17 @@ rabbitmq: true
 		Services: []domain.EnvironmentService{
 			{
 				Name: "orders", Branch: "main", Commit: testutil.Commit, Image: "reg/orders", Port: 8080,
-				HealthPath: "/health", Route: "/api", RabbitMQ: true,
-				Env:      map[string]string{"SELF": "http://demo.example.test:8088/api", "NAME": "demo", "PRICE": "$5"},
+				HealthPath: "/health", Route: "/api", RabbitMQ: true, Host: "demo-orders.example.test",
+				Env: map[string]string{
+					"SELF": "http://demo.example.test:8088/api", "NAME": "demo", "PRICE": "$5",
+					"USERS": "http://demo-users.example.test:8088/v1",
+				},
 				Postgres: &domain.Database{Seed: map[string]string{"01.sql": "SELECT 1;"}},
 			},
 			{
 				Name: "users", Branch: "main", Commit: testutil.Commit, Image: "reg/users", Port: 80,
-				Env: map[string]string{}, Mongo: &domain.Database{Seed: map[string]string{}},
+				Host: "demo-users.example.test",
+				Env:  map[string]string{}, Mongo: &domain.Database{Seed: map[string]string{}},
 			},
 		},
 	}, got)
@@ -116,6 +120,8 @@ func TestCreateErrors(t *testing.T) {
 			"orders.git@main": {configPath: ok + "route: /x"},
 			"users.git@main":  {configPath: ok + "route: /x"},
 		}, request("orders", "users"), domain.ErrRouteConflict},
+		{"url of a service not selected", nil, one(ok + "env: {U: \"${SERVICE_URL:users}\"}"), request("orders"), domain.ErrMissingDependency},
+		{"own url", nil, one(ok + "env: {U: \"${SERVICE_URL:orders}\"}"), request("orders"), nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo shop</title>
+  <style>
+    :root { --bg: #fafafa; --fg: #1d2127; --muted: #66707b; --line: #dde1e6; --card: #fff; color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #16191d; --fg: #e5e7ea; --muted: #9aa3ad; --line: #343a42; --card: #1f2328; } }
+    body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--fg); font: 15px system-ui, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin: 0 0 4px; }
+    h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+    p.note { color: var(--muted); margin: 0; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+    th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-size: .8rem; text-transform: uppercase; }
+    tr:last-child td { border-bottom: 0; }
+    .error { color: #c0392b; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Demo shop</h1>
+  <p class="note">A frontend example. It calls <code>/api/orders</code> and <code>/api/users</code> on its own host; nginx forwards them to the services in this environment.</p>
+
+  <h2>Orders</h2>
+  <div id="orders">Loading…</div>
+
+  <h2>Users</h2>
+  <div id="users">Loading…</div>
+</main>
+<script>
+  function table(el, columns, rows) {
+    const t = document.createElement('table');
+    const head = t.createTHead().insertRow();
+    for (const c of columns) head.appendChild(Object.assign(document.createElement('th'), { textContent: c }));
+    const body = t.createTBody();
+    for (const r of rows) {
+      const tr = body.insertRow();
+      for (const c of columns) tr.insertCell().textContent = r[c];
+    }
+    el.replaceChildren(t);
+  }
+
+  async function load(path, key, el, columns) {
+    try {
+      const res = await fetch(path);
+      if (!res.ok) throw new Error(`${path} answered ${res.status}`);
+      table(el, columns, (await res.json())[key]);
+    } catch (e) {
+      el.replaceChildren(Object.assign(document.createElement('p'), { className: 'error', textContent: e.message }));
+    }
+  }
+
+  load('/api/orders', 'orders', document.getElementById('orders'), ['id', 'item', 'user']);
+  load('/api/users', 'users', document.getElementById('users'), ['id', 'name']);
+</script>
+</body>
+</html>

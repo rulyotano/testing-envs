@@ -46,12 +46,17 @@ var (
 	placeholder   = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
+// resolved is a service read from its repository, before placeholders are replaced.
+type resolved struct {
+	service   *domain.EnvironmentService // Env still holds the raw values
+	dependsOn []string
+}
+
 // resolve reads the config of a service at a commit and turns it into a deployable service.
-// The second result is the names of the services it depends on.
-func resolve(src Source, svc *domain.Service, branch string, vars map[string]string) (*domain.EnvironmentService, []string, error) {
+func resolve(src Source, svc *domain.Service, branch string) (*resolved, error) {
 	cfg, err := readConfig(src)
 	if err != nil {
-		return nil, nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
+		return nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
 	}
 	out := &domain.EnvironmentService{
 		Name:       svc.Name,
@@ -64,16 +69,17 @@ func resolve(src Source, svc *domain.Service, branch string, vars map[string]str
 		RabbitMQ:   cfg.RabbitMQ,
 	}
 	budget := int64(maxSeedBytes)
-	if out.Env, err = expand(cfg.Env, vars); err == nil {
+	if err = checkEnv(cfg.Env); err == nil {
+		out.Env = cfg.Env
 		out.Postgres, err = readDatabase(src, cfg.Postgres, &budget, ".sql", ".sh")
 	}
 	if err == nil {
 		out.Mongo, err = readDatabase(src, cfg.Mongo, &budget, ".js", ".sh")
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
+		return nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
 	}
-	return out, cfg.DependsOn, nil
+	return &resolved{service: out, dependsOn: cfg.DependsOn}, nil
 }
 
 func invalidConfig(format string, args ...any) error {
@@ -107,25 +113,33 @@ func readConfig(src Source) (*serviceConfig, error) {
 	return &cfg, nil
 }
 
-func expand(env, vars map[string]string) (map[string]string, error) {
-	out := make(map[string]string, len(env))
-	for key, value := range env {
+func checkEnv(env map[string]string) error {
+	for key := range env {
 		switch {
 		case !envPattern.MatchString(key):
-			return nil, invalidConfig("env name %q is not allowed", key)
+			return invalidConfig("env name %q is not allowed", key)
 		case key == "POSTGRES_URL" || key == "MONGO_URL" || key == "RABBITMQ_URL":
-			return nil, invalidConfig("env %s is set by the platform", key)
+			return invalidConfig("env %s is set by the platform", key)
 		}
-		var unknown string
+	}
+	return nil
+}
+
+// expand replaces the placeholders in env. lookup returns the value of a placeholder name, such
+// as ENV_NAME or SERVICE_URL:users, or an error saying why there is none.
+func expand(env map[string]string, lookup func(name string) (string, error)) (map[string]string, error) {
+	out := make(map[string]string, len(env))
+	for key, value := range env {
+		var failed error
 		out[key] = placeholder.ReplaceAllStringFunc(value, func(match string) string {
-			v, ok := vars[match[2:len(match)-1]]
-			if !ok {
-				unknown = match
+			v, err := lookup(match[2 : len(match)-1])
+			if err != nil && failed == nil {
+				failed = fmt.Errorf("env %s: %w", key, err)
 			}
 			return v
 		})
-		if unknown != "" {
-			return nil, invalidConfig("env %s uses unknown placeholder %s", key, unknown)
+		if failed != nil {
+			return nil, failed
 		}
 	}
 	return out, nil

@@ -88,16 +88,20 @@ Checked in the browser: login, list and "only mine", details, edit form, redeplo
 
 ## Step 7 — A URL for each service
 
-Today one host per environment (`demo.testings.localhost`) routes by path. Each service that wants it also gets its own host, so frontends, Swagger pages and the like work at `/` without path tricks.
+Today one host per environment (`demo.testings.localhost`) routes by path. Every service also gets its own host, so frontends, Swagger pages and the like work at `/` without path tricks.
 
 - Host: `<env>-<service>.<BASE_DOMAIN>`, for example `demo-orders.testings.localhost:8088`. One level, so a single wildcard DNS record and certificate (`*.testings.example.com`) still covers everything. Environment names have no `-`, so the first `-` always separates the two; the longest is 30 + 1 + 30 = 61 characters, within the 63 of a DNS label.
-- Service config: `expose: true` gives the service its host, at `/`. `route` stays for path routing on the environment host; a service can have both, either or neither.
+- Every service gets one; no setting. `route` stays for path routing on the environment host.
 - Placeholder `${SERVICE_URL:<service>}` (for example in a frontend's `API_URL`), next to `${ENV_NAME}` and `${ENV_URL}`. Only for services selected in the environment, otherwise `MISSING_DEPENDENCY`.
-- Chart: one Ingress rule per exposed service.
-- API: each service in the response gets `url` (empty if not exposed). OpenAPI updated.
-- UI: the details page links each service's URL; the list shows the environment URL as now.
+- Chart: one Ingress per service, named after it, next to the `env` Ingress for routes.
+- API: each service in the response gets `url`. Environments created before this get it on their next redeploy.
+- UI: the details page links each service's URL.
+- Examples answer `/` with their name and commit, and `/health` waits for their database.
+- A frontend example, `web`: nginx serves a static page and forwards `/api/orders` and `/api/users` to the services.
 
-**Check:** a service with `expose: true` answers at its own host and at `/`; the details page links it; the smoke test calls it.
+**Check:** each service answers at its own host at `/`; the details page links it; the smoke test calls it.
+
+*(Done: the smoke test checks `/` on each service's host. An environment created through the API returned a URL for both services, got Ingresses `env`, `users` and `orders`, and each host answered with its own service.)*
 
 ## Step 8 — RabbitMQ between two example services
 

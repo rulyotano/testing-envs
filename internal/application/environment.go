@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/rulyotano/testing-envs/internal/domain"
@@ -126,11 +127,25 @@ func (s *EnvironmentService) Get(ctx context.Context, name string) (*Environment
 
 // URL returns the address of an environment.
 func (s *EnvironmentService) URL(env *domain.Environment) string {
-	url := "http://" + env.Host
+	return s.HostURL(env.Host)
+}
+
+// HostURL is the address of a host of an environment or of one of its services.
+func (s *EnvironmentService) HostURL(host string) string {
+	if host == "" {
+		return ""
+	}
+	url := "http://" + host
 	if s.opts.BasePort != "" {
 		url += ":" + s.opts.BasePort
 	}
 	return url
+}
+
+// serviceHost is the host of a service: <env>-<service>.<base domain>. Environment
+// names have no "-", so names never clash, and it stays one DNS level under the base domain.
+func (s *EnvironmentService) serviceHost(env, service string) string {
+	return env + "-" + service + "." + s.opts.BaseDomain
 }
 
 // Create adds an environment owned by user.
@@ -337,13 +352,12 @@ func validateSelections(selections []ServiceSelection) error {
 
 // resolveServices pins every selected service to a commit and checks that they fit together.
 func (s *EnvironmentService) resolveServices(ctx context.Context, env *domain.Environment, selections []ServiceSelection) ([]domain.EnvironmentService, error) {
-	vars := map[string]string{"ENV_NAME": env.Name, "ENV_URL": s.URL(env)}
 	selected := map[string]bool{}
 	for _, sel := range selections {
 		selected[sel.Name] = true
 	}
 	routes := map[string]string{}
-	out := make([]domain.EnvironmentService, 0, len(selections))
+	all := make([]*resolved, 0, len(selections))
 	for _, sel := range selections {
 		svc, err := s.catalog.Get(ctx, sel.Name)
 		if err != nil {
@@ -353,22 +367,49 @@ func (s *EnvironmentService) resolveServices(ctx context.Context, env *domain.En
 		if err != nil {
 			return nil, fmt.Errorf("service %s at %s: %w", sel.Name, sel.Branch, err)
 		}
-		resolved, dependsOn, err := resolve(src, svc, sel.Branch, vars)
+		r, err := resolve(src, svc, sel.Branch)
 		if err != nil {
 			return nil, err
 		}
-		for _, dep := range dependsOn {
+		for _, dep := range r.dependsOn {
 			if !selected[dep] {
 				return nil, fmt.Errorf("%w: %s needs %s", domain.ErrMissingDependency, sel.Name, dep)
 			}
 		}
-		if resolved.Route != "" {
-			if other, taken := routes[resolved.Route]; taken {
-				return nil, fmt.Errorf("%w: %s and %s both use %s", domain.ErrRouteConflict, other, sel.Name, resolved.Route)
+		if route := r.service.Route; route != "" {
+			if other, taken := routes[route]; taken {
+				return nil, fmt.Errorf("%w: %s and %s both use %s", domain.ErrRouteConflict, other, sel.Name, route)
 			}
-			routes[resolved.Route] = sel.Name
+			routes[route] = sel.Name
 		}
-		out = append(out, *resolved)
+		r.service.Host = s.serviceHost(env.Name, sel.Name)
+		all = append(all, r)
+	}
+
+	// Placeholders last, once every service has been read.
+	lookup := func(name string) (string, error) {
+		switch name {
+		case "ENV_NAME":
+			return env.Name, nil
+		case "ENV_URL":
+			return s.URL(env), nil
+		}
+		if other, ok := strings.CutPrefix(name, "SERVICE_URL:"); ok {
+			if !selected[other] {
+				return "", fmt.Errorf("%w: ${%s} needs %s", domain.ErrMissingDependency, name, other)
+			}
+			return s.HostURL(s.serviceHost(env.Name, other)), nil
+		}
+		return "", invalidConfig("unknown placeholder ${%s}", name)
+	}
+	out := make([]domain.EnvironmentService, 0, len(all))
+	for _, r := range all {
+		expanded, err := expand(r.service.Env, lookup)
+		if err != nil {
+			return nil, fmt.Errorf("service %s: %w", r.service.Name, err)
+		}
+		r.service.Env = expanded
+		out = append(out, *r.service)
 	}
 	return out, nil
 }

@@ -25,6 +25,7 @@ type serviceStatus struct {
 	Commit  string             `json:"commit"`
 	Status  application.Status `json:"status"`
 	Message string             `json:"message,omitempty"`
+	URL     string             `json:"url,omitempty"` // missing for environments created before service hosts
 }
 
 func (h *Handler) toResponse(v *application.EnvironmentView) environmentResponse {
@@ -38,6 +39,7 @@ func (h *Handler) toResponse(v *application.EnvironmentView) environmentResponse
 	for _, s := range v.Services {
 		out.Services = append(out.Services, serviceStatus{
 			Name: s.Name, Branch: s.Branch, Commit: s.Commit, Status: s.Status, Message: s.Message,
+			URL: h.envs.HostURL(s.Host),
 		})
 	}
 	return out

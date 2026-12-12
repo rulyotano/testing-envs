@@ -90,6 +90,7 @@ Chart changes on `main` affect every running environment. `envs/` is written onl
 | Username | `^[a-z][a-z0-9]{1,29}$` (used as a Kubernetes label) |
 | Namespace and Argo CD Application | `env-<name>` |
 | Host | `<name>.<BASE_DOMAIN>` (local: `testings.localhost`, ingress on port 8088) |
+| Service host | `<name>-<service>.<BASE_DOMAIN>`, for every service. One DNS level, so one wildcard record and certificate cover every host; environment names have no `-`, so hosts never clash; at most 61 characters. |
 | Image | `<catalog image>:<40-character commit SHA>` |
 
 Check names against these patterns before using them in a file path.
@@ -120,7 +121,9 @@ postgres:                  # optional; same shape for mongo
 rabbitmq: true             # optional; one broker shared by the environment
 ```
 
-- The only placeholders are `${ENV_NAME}` and `${ENV_URL}` (scheme, host and port).
+- The only placeholders are `${ENV_NAME}`, `${ENV_URL}` (scheme, host and port) and `${SERVICE_URL:<service>}`, the address of another service in the same environment (`MISSING_DEPENDENCY` if it is not selected).
+- Every service also gets its own host, `<env>-<service>.<base domain>`, serving from `/`: for frontends, Swagger pages and anything that wants the root.
+- **Frontends:** an image is built once per commit and used by every environment, so a frontend cannot have an environment's API address built in. Either serve it next to a proxy that forwards `/api/...` to `http://<service>` (same origin, no CORS; see `examples/services/web`), or write a runtime config file from `env` when the container starts, using `${SERVICE_URL:<service>}`.
 - Services reach each other at `http://<service>`.
 - The chart sets `POSTGRES_URL`, `MONGO_URL` and `RABBITMQ_URL` for whatever was enabled.
 - Seed scripts total at most 256 KiB per service. They run once, when a database pod starts empty.
@@ -143,6 +146,7 @@ services:
     port: 8080
     healthPath: /health
     route: /api
+    host: demo-orders.testings.localhost   # set by the API; the chart gives it an Ingress
     env:
       PUBLIC_URL: http://demo.testings.localhost:8088/api   # placeholders already replaced
     postgres:
@@ -173,7 +177,8 @@ The real chart is in [`examples/argo-cd-devops/charts/testing-env`](examples/arg
 |---|---|---|
 | Namespace | environment | **Must be a chart template.** Argo CD's `CreateNamespace=true` does not delete the namespace afterwards. |
 | Deployment + Service | service | The Service listens on port 80 and forwards to `port`. Name = service name. |
-| Ingress | environment | One path per service with a `route` |
+| Ingress `env` | environment | The environment host, with one path per service that has a `route` |
+| Ingress `<service>` | service | Its own `host`, at `/` |
 | `<service>-postgres`, `<service>-mongo` | service that asks for it | Official image, `emptyDir`, `Recreate` strategy. Seeds are a ConfigMap mounted at `/docker-entrypoint-initdb.d`; a checksum annotation restarts the pod when they change. |
 | `rabbitmq` | environment, if any service asks | Official image |
 

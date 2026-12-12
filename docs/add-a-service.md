@@ -102,6 +102,8 @@ rabbitmq: true
 EOF
 ```
 
+(Every service also gets its own address, here `http://<env>-hello.testings.localhost:8088`, serving from `/`. Handy for a frontend or a Swagger page.)
+
 CI, which builds an image for every push and tags it with the commit:
 
 ```bash

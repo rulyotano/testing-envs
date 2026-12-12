@@ -28,6 +28,7 @@ type EnvironmentService struct {
 	Port       int               `yaml:"port"`
 	HealthPath string            `yaml:"healthPath,omitempty"`
 	Route      string            `yaml:"route,omitempty"`
+	Host       string            `yaml:"host,omitempty"` // its own host; empty in files written before hosts existed
 	Env        map[string]string `yaml:"env,omitempty"`
 	Postgres   *Database         `yaml:"postgres,omitempty"`
 	Mongo      *Database         `yaml:"mongo,omitempty"`
