@@ -33,15 +33,15 @@ spec:
             {{- end }}
             {{- if .postgres }}
             - name: POSTGRES_URL
-              value: postgres://test:test@{{ .name }}-postgres:5432/test?sslmode=disable
+              valueFrom: { secretKeyRef: { name: backing, key: {{ .name }}-postgres-url } }
             {{- end }}
             {{- if .mongo }}
             - name: MONGO_URL
-              value: mongodb://{{ .name }}-mongo:27017/test
+              valueFrom: { secretKeyRef: { name: backing, key: {{ .name }}-mongo-url } }
             {{- end }}
             {{- if .rabbitmq }}
             - name: RABBITMQ_URL
-              value: amqp://test:test@rabbitmq:5672/
+              valueFrom: { secretKeyRef: { name: backing, key: rabbitmq-url } }
             {{- end }}
           {{- with .healthPath }}
           readinessProbe:

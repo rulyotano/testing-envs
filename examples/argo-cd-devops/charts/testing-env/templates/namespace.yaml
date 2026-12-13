@@ -3,5 +3,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: {{ include "env.namespace" . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
   labels:
     {{- include "env.labels" . | nindent 4 }}

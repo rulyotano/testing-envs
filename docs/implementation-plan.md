@@ -67,7 +67,7 @@ Files: `examples/argo-cd-devops/`.
 - [x] A test fails if `openapi.yaml` and the router list different routes.
 - [ ] From Swagger UI, log in, then create and delete an environment. *(The page loads with every route; not yet clicked through.)*
 
-The open live checks each need room for one more environment: with 4 GB, the stack holds about 3.
+The open live checks each need room for one more environment.
 
 ## Step 5 — Frontend
 
@@ -115,16 +115,18 @@ It works on today's broker inside each environment, and becomes the test for ste
 
 ## Step 9 — Shared databases and broker
 
-One Postgres, one MongoDB and one RabbitMQ for all environments, in a `shared` namespace, instead of one of each per environment. Environments start faster and use much less memory (today the 4 GB stack holds about 3).
+One Postgres, one MongoDB and one RabbitMQ for all environments, instead of one of each per environment. Environments start faster and use much less memory.
 
-- **Isolation by name:** each environment and service gets its own database (`<env>_<service>`, with `-` as `_`) in Postgres and MongoDB, and its own RabbitMQ vhost (`<env>`). Services keep reading `POSTGRES_URL`, `MONGO_URL` and `RABBITMQ_URL`; only the values change. Queue names then need no prefix, but `${ENV_NAME}` still works for anyone who wants one.
-- **Placeholders in seeds:** the API replaces `${ENV_NAME}` (and the other placeholders) in seed files when it writes the environment file. Only these exact placeholders, so other `${...}` in `.sh` seeds is left alone. With a database per environment most seeds will not need it.
-- **Create and seed:** an Argo CD `PreSync` hook Job in the environment creates the database or vhost if it is missing, then runs the seeds once (tracked in a small table or collection, since the `/docker-entrypoint-initdb.d` trick only works for new servers).
-- **Delete:** an Argo CD `PostDelete` hook Job drops the databases and the vhost. If it fails, the namespace still goes; leftovers are found by name and removed by the expiry loop.
-- **The shared servers** are deployed once, from `shared/` in the GitOps repo, by their own Argo CD Application. Admin credentials are a fixed throwaway value locally; anywhere real they come from a Secret (External Secrets or Sealed Secrets), never from Git.
+- **Isolation by name:** each environment and service gets its own database and user (`<env>_<service>`, with `-` as `_`) in Postgres and MongoDB, and its own RabbitMQ vhost and user (`<env>`). Services keep reading `POSTGRES_URL`, `MONGO_URL` and `RABBITMQ_URL`; only the values change. Queue names then need no prefix, but `${ENV_NAME}` still works for anyone who wants one.
+- **Placeholders in seeds:** the API replaces `${ENV_NAME}` (and the other placeholders) in seed files when it writes the environment file. Only these exact placeholders, so other `${...}` in `.sh` seeds is left alone.
+- **Create and seed:** an Argo CD `Sync` hook Job, in a sync wave before the services, creates the databases, vhost and users if missing, runs each seed once (tracked in a `testing_env_seeds` table or collection), and writes the URLs to the Secret `backing` in the environment's namespace.
+- **Delete:** an Argo CD `PostDelete` hook Job drops the databases, vhost and users. The ApplicationSet passes `name` and `owner` directly, so Argo CD can still render the chart once the file is gone.
+- **The shared servers** run outside Kubernetes, as managed services would; locally they are Docker Compose services. `shared/` in the GitOps repo holds only the Jobs' scripts and permissions. Admin passwords are in the Secret `shared/admin`, created by `up.sh` locally and never in Git.
 - **Decided:** shared servers for every service; no opt-out. A service that later needs its own server version or extensions can add one then.
 
 **Check:** two environments on the shared servers do not see each other's data or messages (the step 8 example, run twice); deleting one drops its databases and vhost; the stack holds at least 6 environments.
+
+*(Done: the smoke test runs two environments side by side and checks both isolation and the drop. Six more environments created at once, next to two already running, all answered within 51 seconds and were deleted and dropped within 59, with Docker at 6 GB. With 4 GB the same burst overloaded k3s, so the local requirement is now 6 GB.)*
 
 ## Assumed values
 

@@ -62,7 +62,7 @@ env: {SELF: "${ENV_URL}/api", NAME: "${ENV_NAME}", PRICE: "$5", USERS: "${SERVIC
 postgres: {seed: [db/01.sql]}
 rabbitmq: true
 `,
-			"db/01.sql": "SELECT 1;",
+			"db/01.sql": "SELECT '${ENV_NAME}', '${HOME}';",
 		},
 		"users.git@main": {configPath: "version: 1\nport: 80\nmongo: {}\n"},
 	}
@@ -81,7 +81,7 @@ rabbitmq: true
 					"SELF": "http://demo.example.test:8088/api", "NAME": "demo", "PRICE": "$5",
 					"USERS": "http://demo-users.example.test:8088/v1",
 				},
-				Postgres: &domain.Database{Seed: map[string]string{"01.sql": "SELECT 1;"}},
+				Postgres: &domain.Database{Seed: map[string]string{"01.sql": "SELECT 'demo', '${HOME}';"}},
 			},
 			{
 				Name: "users", Branch: "main", Commit: testutil.Commit, Image: "reg/users", Port: 80,
@@ -121,6 +121,9 @@ func TestCreateErrors(t *testing.T) {
 			"users.git@main":  {configPath: ok + "route: /x"},
 		}, request("orders", "users"), domain.ErrRouteConflict},
 		{"url of a service not selected", nil, one(ok + "env: {U: \"${SERVICE_URL:users}\"}"), request("orders"), domain.ErrMissingDependency},
+		{"seed with the url of a service not selected", nil, testutil.Sources{
+			"orders.git@main": {configPath: ok + "postgres: {seed: [a.sql]}", "a.sql": "-- ${SERVICE_URL:users}"},
+		}, request("orders"), domain.ErrMissingDependency},
 		{"own url", nil, one(ok + "env: {U: \"${SERVICE_URL:orders}\"}"), request("orders"), nil},
 	}
 	for _, tt := range tests {

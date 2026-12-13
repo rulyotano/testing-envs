@@ -18,15 +18,17 @@ The local stack runs the app, a Git server with CI (Gitea), an image registry, a
 
 Create an environment with all three and open the `web` URL from its details page.
 
+Their databases and queues live on one PostgreSQL, one MongoDB and one RabbitMQ, run by Docker Compose next to Kubernetes; each environment gets its own databases, vhost and users there, created when it deploys and dropped when it is deleted.
+
 ### Requirements
 
 - Docker with Compose, Git and curl, on macOS or Linux.
-- About 4 GB of memory for Docker, with nothing else running in it.
+- About 6 GB of memory for Docker, with nothing else running in it. That holds the stack and about 8 environments.
 - These ports free on `localhost`: 3000, 5001, 6550, 8080, 8088.
 
 Nothing else is needed: the app is built inside Docker. Go and Node.js are only for working on the code.
 
-With Rancher Desktop, turn off its built-in Kubernetes. The stack brings its own, and 4 GB is not enough for both:
+With Rancher Desktop, turn off its built-in Kubernetes. The stack brings its own, and the memory is not enough for both:
 
 ```bash
 rdctl set --kubernetes.enabled=false   # stops anything running in it; use =true to bring it back

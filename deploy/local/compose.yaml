@@ -38,6 +38,60 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - runner:/data
 
+  # The databases and broker every environment shares, outside Kubernetes like managed services
+  # would be. Each environment gets its own databases, vhost and users on them (ARCHITECTURE §5.7).
+  # Pods find them by name, see k3s/coredns-custom.yaml; up.sh copies these admin passwords into
+  # the Secret shared/admin.
+  postgres:
+    image: postgres:17-alpine
+    command: ["-c", "max_connections=300"]
+    environment:
+      POSTGRES_PASSWORD: local-postgres-admin
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    networks:
+      default:
+        ipv4_address: 172.30.77.20
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 3s
+      retries: 40
+    ports:
+      - 5432:5432
+
+  mongo:
+    image: mongo:8
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: local-mongo-admin
+    volumes: ["mongo:/data/db"]
+    ports:
+      - 27017:27017
+    networks:
+      default:
+        ipv4_address: 172.30.77.21
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--norc", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 5s
+      retries: 40
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine # the management API creates vhosts and users
+    hostname: rabbitmq # its data is stored under the node name, so keep it fixed
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: local-rabbitmq-admin
+    volumes: ["rabbitmq:/var/lib/rabbitmq"]
+    networks:
+      default:
+        ipv4_address: 172.30.77.22
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      retries: 40
+    ports:
+      - 15672:15672
+
   registry:
     image: registry:3.1.4
     # Same name everywhere: localhost:5001/<service>. k3s maps it, see k3s/registries.yaml.
@@ -104,6 +158,9 @@ networks:
       config: [{ subnet: 172.30.77.0/24 }]
 
 volumes:
+  postgres:
+  mongo:
+  rabbitmq:
   gitea:
   runner:
   registry:

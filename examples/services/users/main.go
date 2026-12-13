@@ -16,6 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 )
 
 var commit = "unknown" // set at build time
@@ -26,11 +27,16 @@ type user struct {
 }
 
 func main() {
-	client, err := mongo.Connect(options.Client().ApplyURI(os.Getenv("MONGO_URL")))
+	// The database is part of the URL: each environment has its own on the shared server.
+	url, err := connstring.ParseAndValidate(os.Getenv("MONGO_URL"))
+	if err != nil || url.Database == "" {
+		log.Fatalf("MONGO_URL must name a database: %v", err)
+	}
+	client, err := mongo.Connect(options.Client().ApplyURI(url.Original))
 	if err != nil {
 		log.Fatal(err)
 	}
-	users := client.Database("test").Collection("users")
+	users := client.Database(url.Database).Collection("users")
 	events := &recentEvents{}
 	go consume(context.Background(), os.Getenv("RABBITMQ_URL"), os.Getenv("ORDER_EVENTS_QUEUE"), events)
 

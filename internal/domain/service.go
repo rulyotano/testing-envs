@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"strings"
 )
 
 // Service is an entry of the catalog: something that can be put in an environment.
@@ -33,9 +32,8 @@ var (
 
 // ValidateServiceName checks a name before it is used in a file path or as a Kubernetes name.
 func ValidateServiceName(name string) error {
-	// The chart uses these names for databases and the message broker.
-	reserved := name == "rabbitmq" || strings.HasSuffix(name, "-postgres") || strings.HasSuffix(name, "-mongo")
-	if !serviceName.MatchString(name) || reserved {
+	// The chart names each service's Ingress after it, next to the environment's Ingress "env".
+	if !serviceName.MatchString(name) || name == "env" {
 		return fmt.Errorf("%w: service name %q is not allowed", ErrInvalidInput, name)
 	}
 	return nil

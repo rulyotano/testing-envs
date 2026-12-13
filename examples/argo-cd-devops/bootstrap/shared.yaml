@@ -1,0 +1,21 @@
+# The servers every environment shares (shared/), deployed once.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shared
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: http://gitea:3000/dev/argo-cd-devops.git
+    targetRevision: main
+    path: shared
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shared
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 5

@@ -125,24 +125,57 @@ func checkEnv(env map[string]string) error {
 	return nil
 }
 
+// errUnknownPlaceholder is what a lookup returns for a name it does not know.
+var errUnknownPlaceholder = errors.New("unknown placeholder")
+
 // expand replaces the placeholders in env. lookup returns the value of a placeholder name, such
 // as ENV_NAME or SERVICE_URL:users, or an error saying why there is none.
 func expand(env map[string]string, lookup func(name string) (string, error)) (map[string]string, error) {
 	out := make(map[string]string, len(env))
 	for key, value := range env {
-		var failed error
-		out[key] = placeholder.ReplaceAllStringFunc(value, func(match string) string {
-			v, err := lookup(match[2 : len(match)-1])
-			if err != nil && failed == nil {
-				failed = fmt.Errorf("env %s: %w", key, err)
-			}
-			return v
-		})
-		if failed != nil {
-			return nil, failed
+		v, err := expandText(value, lookup, false)
+		if err != nil {
+			return nil, fmt.Errorf("env %s: %w", key, err)
 		}
+		out[key] = v
 	}
 	return out, nil
+}
+
+// expandSeeds replaces the placeholders in seed scripts. Unknown ones are left as they are, since
+// a .sh seed may use ${...} for its own variables.
+func expandSeeds(db *domain.Database, lookup func(name string) (string, error)) error {
+	if db == nil {
+		return nil
+	}
+	for file, text := range db.Seed {
+		v, err := expandText(text, lookup, true)
+		if err != nil {
+			return fmt.Errorf("seed %s: %w", file, err)
+		}
+		db.Seed[file] = v
+	}
+	return nil
+}
+
+func expandText(text string, lookup func(name string) (string, error), keepUnknown bool) (string, error) {
+	var failed error
+	out := placeholder.ReplaceAllStringFunc(text, func(match string) string {
+		v, err := lookup(match[2 : len(match)-1])
+		switch {
+		case err == nil:
+			return v
+		case keepUnknown && errors.Is(err, errUnknownPlaceholder):
+			return match
+		case errors.Is(err, errUnknownPlaceholder):
+			err = invalidConfig("%v", err)
+		}
+		if failed == nil {
+			failed = err
+		}
+		return match
+	})
+	return out, failed
 }
 
 // readDatabase reads seed files, taking their size from budget.

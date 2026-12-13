@@ -400,7 +400,7 @@ func (s *EnvironmentService) resolveServices(ctx context.Context, env *domain.En
 			}
 			return s.HostURL(s.serviceHost(env.Name, other)), nil
 		}
-		return "", invalidConfig("unknown placeholder ${%s}", name)
+		return "", fmt.Errorf("%w ${%s}", errUnknownPlaceholder, name)
 	}
 	out := make([]domain.EnvironmentService, 0, len(all))
 	for _, r := range all {
@@ -409,6 +409,11 @@ func (s *EnvironmentService) resolveServices(ctx context.Context, env *domain.En
 			return nil, fmt.Errorf("service %s: %w", r.service.Name, err)
 		}
 		r.service.Env = expanded
+		for _, db := range []*domain.Database{r.service.Postgres, r.service.Mongo} {
+			if err := expandSeeds(db, lookup); err != nil {
+				return nil, fmt.Errorf("service %s: %w", r.service.Name, err)
+			}
+		}
 		out = append(out, *r.service)
 	}
 	return out, nil

@@ -31,6 +31,12 @@ spec:
         helm:
           valueFiles:
             - "../../envs/{{.path.filename}}"
+          # Once the file is deleted, Argo CD still renders the chart to run its PostDelete hook
+          # (the Job that drops the databases). These values are enough for that.
+          ignoreMissingValueFiles: true
+          valuesObject:
+            name: "{{.name}}"
+            owner: "{{.owner}}"
       destination:
         server: https://kubernetes.default.svc
         namespace: "env-{{.name}}"
