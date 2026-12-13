@@ -101,7 +101,7 @@ const remove = () =>
       <div v-else class="table-wrap">
         <table>
           <thead>
-            <tr><th>Service</th><th>Branch</th><th>Commit</th><th>Status</th><th>Message</th></tr>
+            <tr><th>Service</th><th>Branch</th><th>Commit</th><th>Status</th><th>URL</th><th>Message</th></tr>
           </thead>
           <tbody>
             <tr v-for="s in env.services" :key="s.name">
@@ -109,6 +109,10 @@ const remove = () =>
               <td>{{ s.branch }}</td>
               <td><code :title="s.commit">{{ shortCommit(s.commit) }}</code></td>
               <td><StatusBadge :status="s.status" /></td>
+              <td>
+                <a v-if="s.url" :href="s.url" target="_blank" rel="noopener">{{ s.url }}</a>
+                <span v-else class="muted" title="Created before services had their own address; redeploy to add one">—</span>
+              </td>
               <td>{{ s.message || '' }}</td>
             </tr>
           </tbody>

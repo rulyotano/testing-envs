@@ -342,6 +342,10 @@ components:
               commit: { type: string, example: 0ecdd51ab842a24551e59fc5f71c1347efffcafd }
               status: { $ref: "#/components/schemas/Status" }
               message: { type: string, description: "Why it is not Ready, such as CrashLoopBackOff", example: ImagePullBackOff }
+              url:
+                type: string
+                description: "The service's own address, `http://<env>-<service>.<base domain>`. Missing only for environments created before service hosts existed; redeploy to add it."
+                example: "http://demo-orders.testings.localhost:8088"
 
     Service:
       type: object

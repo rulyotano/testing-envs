@@ -52,7 +52,7 @@ func TestCatalogPut(t *testing.T) {
 		{"Docker Hub image", admin, func(s *domain.Service) { s.Image = "nginx" }, nil},
 		{"not an admin", alice, func(*domain.Service) {}, domain.ErrForbidden},
 		{"bad name", admin, func(s *domain.Service) { s.Name = "../x" }, domain.ErrInvalidInput},
-		{"reserved name", admin, func(s *domain.Service) { s.Name = "rabbitmq" }, domain.ErrInvalidInput},
+		{"reserved name", admin, func(s *domain.Service) { s.Name = "env" }, domain.ErrInvalidInput},
 		{"repo not http", admin, func(s *domain.Service) { s.Repo = "file:///etc" }, domain.ErrInvalidInput},
 		{"repo with credentials", admin, func(s *domain.Service) { s.Repo = "https://u:p@git.example.test/x.git" }, domain.ErrInvalidInput},
 		{"image with tag", admin, func(s *domain.Service) { s.Image = "reg/hello:latest" }, domain.ErrInvalidInput},

@@ -46,12 +46,17 @@ var (
 	placeholder   = regexp.MustCompile(`\$\{([^}]*)\}`)
 )
 
+// resolved is a service read from its repository, before placeholders are replaced.
+type resolved struct {
+	service   *domain.EnvironmentService // Env still holds the raw values
+	dependsOn []string
+}
+
 // resolve reads the config of a service at a commit and turns it into a deployable service.
-// The second result is the names of the services it depends on.
-func resolve(src Source, svc *domain.Service, branch string, vars map[string]string) (*domain.EnvironmentService, []string, error) {
+func resolve(src Source, svc *domain.Service, branch string) (*resolved, error) {
 	cfg, err := readConfig(src)
 	if err != nil {
-		return nil, nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
+		return nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
 	}
 	out := &domain.EnvironmentService{
 		Name:       svc.Name,
@@ -64,16 +69,17 @@ func resolve(src Source, svc *domain.Service, branch string, vars map[string]str
 		RabbitMQ:   cfg.RabbitMQ,
 	}
 	budget := int64(maxSeedBytes)
-	if out.Env, err = expand(cfg.Env, vars); err == nil {
+	if err = checkEnv(cfg.Env); err == nil {
+		out.Env = cfg.Env
 		out.Postgres, err = readDatabase(src, cfg.Postgres, &budget, ".sql", ".sh")
 	}
 	if err == nil {
 		out.Mongo, err = readDatabase(src, cfg.Mongo, &budget, ".js", ".sh")
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
+		return nil, fmt.Errorf("service %s at %s: %w", svc.Name, branch, err)
 	}
-	return out, cfg.DependsOn, nil
+	return &resolved{service: out, dependsOn: cfg.DependsOn}, nil
 }
 
 func invalidConfig(format string, args ...any) error {
@@ -107,28 +113,69 @@ func readConfig(src Source) (*serviceConfig, error) {
 	return &cfg, nil
 }
 
-func expand(env, vars map[string]string) (map[string]string, error) {
-	out := make(map[string]string, len(env))
-	for key, value := range env {
+func checkEnv(env map[string]string) error {
+	for key := range env {
 		switch {
 		case !envPattern.MatchString(key):
-			return nil, invalidConfig("env name %q is not allowed", key)
+			return invalidConfig("env name %q is not allowed", key)
 		case key == "POSTGRES_URL" || key == "MONGO_URL" || key == "RABBITMQ_URL":
-			return nil, invalidConfig("env %s is set by the platform", key)
-		}
-		var unknown string
-		out[key] = placeholder.ReplaceAllStringFunc(value, func(match string) string {
-			v, ok := vars[match[2:len(match)-1]]
-			if !ok {
-				unknown = match
-			}
-			return v
-		})
-		if unknown != "" {
-			return nil, invalidConfig("env %s uses unknown placeholder %s", key, unknown)
+			return invalidConfig("env %s is set by the platform", key)
 		}
 	}
+	return nil
+}
+
+// errUnknownPlaceholder is what a lookup returns for a name it does not know.
+var errUnknownPlaceholder = errors.New("unknown placeholder")
+
+// expand replaces the placeholders in env. lookup returns the value of a placeholder name, such
+// as ENV_NAME or SERVICE_URL:users, or an error saying why there is none.
+func expand(env map[string]string, lookup func(name string) (string, error)) (map[string]string, error) {
+	out := make(map[string]string, len(env))
+	for key, value := range env {
+		v, err := expandText(value, lookup, false)
+		if err != nil {
+			return nil, fmt.Errorf("env %s: %w", key, err)
+		}
+		out[key] = v
+	}
 	return out, nil
+}
+
+// expandSeeds replaces the placeholders in seed scripts. Unknown ones are left as they are, since
+// a .sh seed may use ${...} for its own variables.
+func expandSeeds(db *domain.Database, lookup func(name string) (string, error)) error {
+	if db == nil {
+		return nil
+	}
+	for file, text := range db.Seed {
+		v, err := expandText(text, lookup, true)
+		if err != nil {
+			return fmt.Errorf("seed %s: %w", file, err)
+		}
+		db.Seed[file] = v
+	}
+	return nil
+}
+
+func expandText(text string, lookup func(name string) (string, error), keepUnknown bool) (string, error) {
+	var failed error
+	out := placeholder.ReplaceAllStringFunc(text, func(match string) string {
+		v, err := lookup(match[2 : len(match)-1])
+		switch {
+		case err == nil:
+			return v
+		case keepUnknown && errors.Is(err, errUnknownPlaceholder):
+			return match
+		case errors.Is(err, errUnknownPlaceholder):
+			err = invalidConfig("%v", err)
+		}
+		if failed == nil {
+			failed = err
+		}
+		return match
+	})
+	return out, failed
 }
 
 // readDatabase reads seed files, taking their size from budget.

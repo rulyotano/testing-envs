@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shared
+---
+# The environment chart runs Jobs here, as this ServiceAccount: one creates an environment's
+# databases, vhost and users and writes their URLs to the Secret "backing" in the environment's
+# namespace; another drops them when the environment is deleted. Only these Jobs see the admin
+# passwords, from the Secret "admin", which is never in Git: locally up.sh creates it, anywhere real
+# External Secrets or Sealed Secrets. Its keys: postgres-password, mongo-password,
+# rabbitmq-password, and key (derives each environment's passwords). The ClusterRole is bound per environment, by a RoleBinding in its namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: provisioner
+  namespace: shared
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: testing-env-provisioner
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, create, patch, update]

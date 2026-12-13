@@ -14,7 +14,7 @@ Build order and acceptance checks: [docs/implementation-plan.md](docs/implementa
 - The owner or an admin can update or delete an environment.
 - Admins manage the list of available services.
 - Each environment gets its own URL, for example `demo.testings.company-url.com`.
-- A service can ask for its own seeded PostgreSQL or MongoDB, and for RabbitMQ.
+- A service can ask for its own seeded PostgreSQL or MongoDB database, and for RabbitMQ, on servers shared by all environments.
 
 ## 2. How it works
 
@@ -49,7 +49,7 @@ The API **never writes to Kubernetes**. It has read-only cluster access, used to
 | D5 | CI in each service repo builds an image on **every push**, tagged with the full commit SHA | The platform never triggers builds. It only checks whether the image exists; meanwhile Kubernetes keeps retrying the pull. CI is therefore not abstracted: each provider just needs its own pipeline file. | Building every branch costs too much |
 | D6 | Environments are **pinned to commits**; update means "redeploy latest" | Reproducible: nothing changes under a tester | Users ask for auto-redeploy |
 | D7 | Each environment is a **full copy** of the selected services | Much simpler than routing to a shared baseline | Cluster cost becomes a problem |
-| D8 | Databases run **inside the namespace**, without persistent storage | Deleting the namespace is the whole cleanup | Test data must survive a pod restart |
+| D8 | One PostgreSQL, one MongoDB and one RabbitMQ **shared by all environments**, outside Kubernetes; each environment gets its own databases, vhost and users on them (§5.7) | A server per environment was most of an environment's memory, and slow to start. No opt-out. | A service needs its own server version or extensions |
 | D9 | The platform talks to **any Git server through the Git protocol** and **any image registry through the OCI API** | Both are standards, so one implementation each covers GitHub, GitLab, Azure DevOps and Gitea | A feature needs a provider-specific API |
 | D10 | Polling everywhere, no webhooks | Works with every provider and needs no inbound access | Polling becomes too slow |
 | D11 | Users come from a local file with bcrypt hashes; login returns a JWT | Enough for a PoC | Before real users: switch to OIDC |
@@ -72,7 +72,9 @@ argo-cd-devops/
   bootstrap/            applied once by hand
     appproject.yaml
     applicationset.yaml
+    shared.yaml         the Application for shared/
   charts/testing-env/   the shared Helm chart
+  shared/               what sets up each environment's databases and vhost (§5.7)
   catalog/<service>.yaml    written by the API
   envs/<name>.yaml          written by the API
 ```
@@ -86,11 +88,14 @@ Chart changes on `main` affect every running environment. `envs/` is written onl
 | Item | Rule |
 |---|---|
 | Environment name | `^[a-z][a-z0-9]{2,29}$`, unique |
-| Service name | `^[a-z][a-z0-9-]{1,29}$` and not ending in `-`; names ending in `-postgres` or `-mongo`, and the name `rabbitmq`, are reserved |
+| Service name | `^[a-z][a-z0-9-]{1,29}$` and not ending in `-`; `env` is reserved (the environment's Ingress) |
 | Username | `^[a-z][a-z0-9]{1,29}$` (used as a Kubernetes label) |
 | Namespace and Argo CD Application | `env-<name>` |
 | Host | `<name>.<BASE_DOMAIN>` (local: `testings.localhost`, ingress on port 8088) |
+| Service host | `<name>-<service>.<BASE_DOMAIN>`, for every service. One DNS level, so one wildcard record and certificate cover every host; environment names have no `-`, so hosts never clash; at most 61 characters. |
 | Image | `<catalog image>:<40-character commit SHA>` |
+| Database and its user | `<env>_<service>`, with `-` as `_`, in PostgreSQL or MongoDB. Environment names have no `_`, so the prefix `<env>_` belongs to one environment. |
+| RabbitMQ vhost and user | `<env>` |
 
 Check names against these patterns before using them in a file path.
 
@@ -117,13 +122,16 @@ env:                       # optional; never put secrets here
   PUBLIC_URL: "${ENV_URL}/api"
 postgres:                  # optional; same shape for mongo
   seed: [.devops/seed/01-init.sql]   # .sql/.sh for postgres, .js/.sh for mongo
-rabbitmq: true             # optional; one broker shared by the environment
+rabbitmq: true             # optional; the environment's vhost, shared by its services
 ```
 
-- The only placeholders are `${ENV_NAME}` and `${ENV_URL}` (scheme, host and port).
+- The only placeholders are `${ENV_NAME}`, `${ENV_URL}` (scheme, host and port) and `${SERVICE_URL:<service>}`, the address of another service in the same environment (`MISSING_DEPENDENCY` if it is not selected).
+- Every service also gets its own host, `<env>-<service>.<base domain>`, serving from `/`: for frontends, Swagger pages and anything that wants the root.
+- **Frontends:** an image is built once per commit and used by every environment, so a frontend cannot have an environment's API address built in. Either serve it next to a proxy that forwards `/api/...` to `http://<service>` (same origin, no CORS; see `examples/services/web`), or write a runtime config file from `env` when the container starts, using `${SERVICE_URL:<service>}`.
 - Services reach each other at `http://<service>`.
-- The chart sets `POSTGRES_URL`, `MONGO_URL` and `RABBITMQ_URL` for whatever was enabled.
-- Seed scripts total at most 256 KiB per service. They run once, when a database pod starts empty.
+- Placeholders work in `env` and in seed files. In seeds, any other `${...}` is left alone, since a `.sh` seed may use it.
+- The chart sets `POSTGRES_URL`, `MONGO_URL` and `RABBITMQ_URL` for whatever was enabled, each with the environment's own user (§5.7). The database is part of each URL and differs per environment, so services must take it from there, never use a fixed name.
+- Seed scripts total at most 256 KiB per service. Each runs once, in file name order, as the service's own user, like a migration: to change one that already ran, add a new file.
 
 ### 5.4 Environment file — `envs/<name>.yaml`
 
@@ -143,6 +151,7 @@ services:
     port: 8080
     healthPath: /health
     route: /api
+    host: demo-orders.testings.localhost   # set by the API; the chart gives it an Ingress
     env:
       PUBLIC_URL: http://demo.testings.localhost:8088/api   # placeholders already replaced
     postgres:
@@ -163,7 +172,7 @@ The real files are in [`examples/argo-cd-devops/bootstrap`](examples/argo-cd-dev
 - The Application has the `resources-finalizer.argocd.argoproj.io` finalizer. Without it, delete leaves everything running.
 - Sync is automated, with `prune` and `selfHeal`.
 
-The `testing-envs` AppProject allows only this source repo, only `env-*` destination namespaces, and `Namespace` as the only cluster-scoped kind. Set `timeout.reconciliation: 30s` in `argocd-cm`.
+The `testing-envs` AppProject allows only this source repo, only `env-*` destination namespaces plus `shared` (for seeds and the Jobs of §5.7), and `Namespace` as the only cluster-scoped kind. A separate Application, `shared` (`bootstrap/shared.yaml`), deploys the shared servers from `shared/`. Set `timeout.reconciliation: 30s` in `argocd-cm`.
 
 ### 5.6 Helm chart
 
@@ -173,13 +182,27 @@ The real chart is in [`examples/argo-cd-devops/charts/testing-env`](examples/arg
 |---|---|---|
 | Namespace | environment | **Must be a chart template.** Argo CD's `CreateNamespace=true` does not delete the namespace afterwards. |
 | Deployment + Service | service | The Service listens on port 80 and forwards to `port`. Name = service name. |
-| Ingress | environment | One path per service with a `route` |
-| `<service>-postgres`, `<service>-mongo` | service that asks for it | Official image, `emptyDir`, `Recreate` strategy. Seeds are a ConfigMap mounted at `/docker-entrypoint-initdb.d`; a checksum annotation restarts the pod when they change. |
-| `rabbitmq` | environment, if any service asks | Official image |
+| Ingress `env` | environment | The environment host, with one path per service that has a `route` |
+| Ingress `<service>` | service | Its own `host`, at `/` |
+| ConfigMap `env-<env>-<service>-<postgres\|mongo>-seed` in `shared` | service with seeds | Read by the setup Job |
+| RoleBinding `provisioner` | environment that uses a server | Lets the setup Job write the Secret `backing` here, and nowhere else |
+| Job `env-<env>-setup` in `shared` | environment that uses a server | Argo CD `Sync` hook; see §5.7 |
+| Job `env-<env>-drop` in `shared` | environment | Argo CD `PostDelete` hook; see §5.7 |
 
+- Sync waves order a sync: namespace (-3), seeds and RoleBinding (-2), setup Job (-1), everything else (0). So the services start only once their databases exist.
 - Every container has CPU and memory requests and limits.
 - Every resource is labeled `app=testing-envs`, `owner`, `env`; service resources also get `service`.
-- Database credentials are a fixed throwaway value, reachable only inside the cluster. Never load real data.
+
+### 5.7 Shared servers
+
+One PostgreSQL, one MongoDB and one RabbitMQ (with its management API) serve every environment. They are **outside Kubernetes**, like the managed services they would be anywhere real (RDS, Atlas, Amazon MQ); locally they are Docker Compose services. The chart only knows their host names (`servers` in its values).
+
+[`examples/argo-cd-devops/shared`](examples/argo-cd-devops/shared), deployed by the Application `shared`, holds the rest in the namespace `shared`: the provisioner scripts, their ServiceAccount, and the ClusterRole the environments bind. The admin passwords are in the Secret `shared/admin`, which is never in Git (locally `up.sh` creates it; anywhere real External Secrets or Sealed Secrets). Only the Jobs below read it; environment namespaces never see it, and neither do seed scripts.
+
+- **Setup** (`env-<env>-setup`, on every sync): for each service, creates the database and its user if missing, sets the password, removes `PUBLIC`'s access to the database, and runs the seeds not yet recorded in its `testing_env_seeds` table or collection. Then creates the vhost and its user, and writes every URL to the Secret `backing` in the environment's namespace, which the Deployments read. It is idempotent. The MongoDB part runs in one `mongosh` process, which is slow to start and takes about 150 MB.
+- **Passwords** are derived from the key in `admin` and the user name (SHA-256), so every step computes the same one without storing it. Each user owns only its own database or vhost.
+- **Drop** (`env-<env>-drop`, after the Application is deleted): drops every database and user named `<env>_*`, and the vhost and user `<env>`, whichever services the environment had. Argo CD renders the chart to run it after the file is gone, so the ApplicationSet also passes `name` and `owner` directly and ignores the missing values file. If the Job fails, those names find the leftovers.
+- Never load real data: the servers are shared by every tester.
 
 ## 6. Status
 
@@ -351,7 +374,7 @@ Layout: left navigation, user menu at the top. Destructive actions ask "Sure?" i
 
 ## 10. Local stack
 
-`deploy/local/up.sh` starts everything. It needs Docker, Git and curl, and about 4 GB of Docker memory with nothing else running. `deploy/local/smoke.sh` tests it end to end.
+`deploy/local/up.sh` starts everything. It needs Docker, Git and curl, and about 6 GB of Docker memory with nothing else running (k3s with Argo CD takes about 2 GB of it). `deploy/local/smoke.sh` tests it end to end.
 
 | Compose service | Job | From the host | From containers and pods |
 |---|---|---|---|
@@ -359,6 +382,7 @@ Layout: left navigation, user menu at the top. Destructive actions ask "Sure?" i
 | `runner` | Runs CI jobs, building with the host's Docker | — | — |
 | `registry` | Images | `localhost:5001` | `localhost:5001` (mirrored to `registry:5000`) |
 | `k3s` | Kubernetes, with Argo CD and the environments | `localhost:6550` | `k3s:6550` |
+| `postgres`, `mongo`, `rabbitmq` | The shared servers (§5.7) | — (use `docker compose exec`) | `<name>.shared.internal` |
 | `app` | The API and the web app, built from the `Dockerfile` | `localhost:8080` | — |
 
 Environments are at `http://<name>.testings.localhost:8088`. For working on the code, `deploy/local/api.sh` and `npm run dev` run the API and the web app on the host instead; `api.sh` stops the `app` container first, since both use port 8080.
@@ -366,7 +390,7 @@ Environments are at `http://<name>.testings.localhost:8088`. For working on the 
 How the networking works:
 
 - **Image names** are `localhost:5001/...` everywhere. Docker trusts `localhost` registries without TLS, and `k3s/registries.yaml` redirects that name inside Kubernetes.
-- **Pods** do not inherit the Compose DNS, so `k3s/coredns-custom.yaml` maps `gitea` to its fixed IP.
+- **Pods** do not inherit the Compose DNS, so `k3s/coredns-custom.yaml` maps `gitea` and `*.shared.internal` to their fixed IPs.
 - **The `app` container** reaches the others by their Compose names. The catalog and image names still say `localhost`, so it sets `GIT_URL_REWRITE`, `REGISTRY_URL` and `KUBE_SERVER` (the k3s certificate already includes the name `k3s`, its hostname).
 - **Your kubeconfig is never changed.** Scripts run `kubectl` inside the k3s container; the kubeconfig for the API is `deploy/local/.state/kubeconfig.yaml`.
 

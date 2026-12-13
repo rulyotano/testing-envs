@@ -1,0 +1,16 @@
+# Argo CD Application "shared" (bootstrap/shared.yaml) deploys this directory: what environments need
+# to set up their databases and vhost on the shared servers. The servers themselves are outside
+# Kubernetes (locally, in Docker Compose).
+resources: [provisioner.yaml]
+configMapGenerator:
+  - name: provisioner-scripts
+    namespace: shared
+    files:
+      - provisioner/lib.sh
+      - provisioner/postgres.sh
+      - provisioner/mongo.sh
+      - provisioner/mongo.js
+      - provisioner/rabbitmq.sh
+      - provisioner/secret.sh
+generatorOptions:
+  disableNameSuffixHash: true # the environment chart's Jobs mount it by name

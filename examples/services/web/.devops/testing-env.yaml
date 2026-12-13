@@ -1,0 +1,6 @@
+version: 1
+port: 8080
+healthPath: /health
+# The page calls /api/orders and /api/users on its own host; nginx forwards them inside the
+# environment (see nginx.conf). Same origin, so no CORS and no environment-specific build.
+dependsOn: [orders, users]

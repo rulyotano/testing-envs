@@ -8,6 +8,9 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "env-*"
+    # The seeds of an environment, and the Jobs that set up and drop its databases there.
+    - server: https://kubernetes.default.svc
+      namespace: shared
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace

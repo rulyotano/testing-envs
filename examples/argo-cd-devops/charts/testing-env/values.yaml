@@ -1,13 +1,17 @@
 # The required values come from envs/<name>.yaml; see ARCHITECTURE.md section 5.4.
 services: []
-images:
+servers: # the shared servers (ARCHITECTURE §5.7); admin passwords are in the Secret shared/admin
+  postgres: postgres.shared.internal
+  mongo: mongo.shared.internal
+  rabbitmq: rabbitmq.shared.internal
+images: # for the Jobs that set up the shared servers: psql, mongosh, and curl
   postgres: postgres:17-alpine
   mongo: mongo:8
-  rabbitmq: rabbitmq:4-alpine
+  curl: curlimages/curl:8.11.1
 resources:
   service:
     requests: { cpu: 10m, memory: 32Mi }
     limits: { cpu: 500m, memory: 256Mi }
-  backing: # databases and broker
-    requests: { cpu: 25m, memory: 64Mi }
-    limits: { cpu: "1", memory: 512Mi }
+  provisioner: # the setup and drop Jobs
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 256Mi }

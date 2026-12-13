@@ -1,20 +1,54 @@
+{{- /* The environment's databases and vhost live on the shared servers (shared/ in this
+       repository). A Job in the namespace "shared" creates them before the services start, and
+       writes their URLs to the Secret "backing" here; another Job drops them after the
+       environment is deleted. Order, by sync wave: namespace (-3), seeds and RoleBinding (-2),
+       setup Job (-1), everything else (0). */ -}}
+{{- $postgres := list }}
+{{- $mongo := list }}
 {{- range .Values.services }}
-{{- if .postgres }}
+{{- if .postgres }}{{ $postgres = append $postgres .name }}{{ end }}
+{{- if .mongo }}{{ $mongo = append $mongo .name }}{{ end }}
+{{- end }}
+{{- $rabbitmq := include "env.rabbitmq" . }}
+{{- $name := .Values.name }}
+{{- if or $postgres $mongo $rabbitmq }}
+{{- range .Values.services }}
+{{- $service := . }}
+{{- range $kind := list "postgres" "mongo" }}
+{{- with (index $service $kind) }}{{ with .seed }}
 ---
-{{ include "env.backing" (dict "root" $ "service" .name "name" (printf "%s-postgres" .name)
-     "image" $.Values.images.postgres "port" 5432 "dataPath" "/var/lib/postgresql/data" "seed" .postgres.seed
-     "env" (dict "POSTGRES_USER" "test" "POSTGRES_PASSWORD" "test" "POSTGRES_DB" "test")) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: env-{{ $name }}-{{ $service.name }}-{{ $kind }}-seed
+  namespace: shared
+  labels:
+    {{- include "env.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+data:
+  {{- toYaml . | nindent 2 }}
+{{- end }}{{ end }}
 {{- end }}
-{{- if .mongo }}
+{{- end }}
 ---
-{{ include "env.backing" (dict "root" $ "service" .name "name" (printf "%s-mongo" .name)
-     "image" $.Values.images.mongo "port" 27017 "dataPath" "/data/db" "seed" .mongo.seed
-     "env" (dict "MONGO_INITDB_DATABASE" "test")) }}
-{{- end }}
-{{- end }}
-{{- if include "env.rabbitmq" . }}
+# Lets the setup Job write the Secret "backing" in this namespace, and nowhere else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: provisioner
+  namespace: {{ include "env.namespace" . }}
+  labels:
+    {{- include "env.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: testing-env-provisioner }
+subjects: [{ kind: ServiceAccount, name: provisioner, namespace: shared }]
 ---
-{{ include "env.backing" (dict "root" $ "name" "rabbitmq" "image" $.Values.images.rabbitmq
-     "port" 5672 "dataPath" "/var/lib/rabbitmq"
-     "env" (dict "RABBITMQ_DEFAULT_USER" "test" "RABBITMQ_DEFAULT_PASS" "test")) }}
+# Runs on every sync; it is idempotent, and each seed runs once.
+{{ include "env.provisioner" (dict "root" $ "action" "setup" "postgres" $postgres "mongo" $mongo "rabbitmq" $rabbitmq) }}
 {{- end }}
+---
+# Runs after the environment is deleted, whatever it used, so a service removed earlier is
+# cleaned up too. If it fails, the leftovers are named "<env>_*" (databases) and "<env>" (vhost).
+{{ include "env.provisioner" (dict "root" $ "action" "drop" "postgres" (list) "mongo" (list) "rabbitmq" "true") }}

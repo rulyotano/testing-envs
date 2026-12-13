@@ -1,0 +1,3 @@
+name: web
+repo: http://localhost:3000/dev/web.git
+image: localhost:5001/web

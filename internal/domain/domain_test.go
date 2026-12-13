@@ -24,8 +24,8 @@ func TestNames(t *testing.T) {
 		},
 		{
 			"service", domain.ValidateServiceName,
-			[]string{"ab", "orders", "my-service", long},
-			[]string{"", "a", "orders-", "../x", "rabbitmq", "orders-mongo", "orders-postgres", long + "a"},
+			[]string{"ab", "orders", "my-service", "rabbitmq", "orders-postgres", long},
+			[]string{"", "a", "orders-", "../x", "env", long + "a"},
 		},
 		{
 			"user", func(s string) error { return (&domain.User{Username: s, Role: domain.RoleUser}).Validate() },

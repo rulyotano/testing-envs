@@ -2,7 +2,10 @@ module example.com/users
 
 go 1.24.4
 
-require go.mongodb.org/mongo-driver/v2 v2.3.0
+require (
+	github.com/rabbitmq/amqp091-go v1.10.0
+	go.mongodb.org/mongo-driver/v2 v2.3.0
+)
 
 require (
 	github.com/golang/snappy v1.0.0 // indirect

@@ -3,6 +3,10 @@ port: 8080
 healthPath: /health
 route: /orders
 dependsOn: [users]
+env:
+  # One queue per environment. Step 9 moves environments to a shared broker; the name keeps
+  # them apart even there.
+  ORDER_EVENTS_QUEUE: "${ENV_NAME}.order-created"
 postgres:
   seed: [.devops/seed/01-init.sql]
 rabbitmq: true

@@ -90,7 +90,7 @@ CMD ["python", "/app.py"]
 EOF
 ```
 
-How the platform should run it. `rabbitmq: true` is all it takes to get a broker:
+How the platform should run it. `rabbitmq: true` is all it takes to get a broker: the environment's own vhost on the shared RabbitMQ, in `RABBITMQ_URL`.
 
 ```bash
 cat > .devops/testing-env.yaml <<'EOF'
@@ -101,6 +101,8 @@ route: /hello
 rabbitmq: true
 EOF
 ```
+
+(Every service also gets its own address, here `http://<env>-hello.testings.localhost:8088`, serving from `/`. Handy for a frontend or a Swagger page.)
 
 CI, which builds an image for every push and tags it with the commit:
 
@@ -187,7 +189,7 @@ git pull -q --rebase
 git push -q
 ```
 
-Within about a minute, `hello` and `rabbitmq` appear in the [Argo CD UI](http://argocd.localhost:8088). Wait for it to answer:
+Within about a minute, `hello` appears in the [Argo CD UI](http://argocd.localhost:8088), after a short Job that makes sure the environment has its vhost. Wait for it to answer:
 
 ```bash
 URL=http://$ENV_NAME.testings.localhost:8088/hello
@@ -201,7 +203,7 @@ It is ready when you see `{"received": null}`: the service reached RabbitMQ, and
 ```bash
 curl -d "first message" $URL
 curl -d "second message" $URL
-docker exec testing-envs-k3s-1 kubectl exec -n env-$ENV_NAME deploy/rabbitmq -- rabbitmqctl list_queues
+docker exec testing-envs-rabbitmq-1 rabbitmqctl list_queues -p $ENV_NAME
 curl $URL
 curl $URL
 curl $URL
@@ -245,7 +247,7 @@ git commit -qm "Remove hello"
 git push -q
 ```
 
-Argo CD removes `hello`, and also `rabbitmq` if no other service uses it. To do the tutorial again, delete the repository in Gitea (http://localhost:3000/dev/hello/settings) and the `~/hello-tutorial` folder.
+Argo CD removes `hello`. The environment's vhost stays until the environment itself is deleted. To do the tutorial again, delete the repository in Gitea (http://localhost:3000/dev/hello/settings) and the `~/hello-tutorial` folder.
 
 ## If something goes wrong
 

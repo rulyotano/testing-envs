@@ -1,3 +1,7 @@
+{{- /* Ingress "env": the environment host, with one path per service that has a route.
+       Ingress "<service>": the service's own host (<env>-<service>.<base domain>, set by the
+       API), at "/". Files written before service hosts existed have no host, and get none. */ -}}
+{{- $root := . }}
 {{- $routed := list }}
 {{- range .Values.services }}{{ if .route }}{{ $routed = append $routed . }}{{ end }}{{ end }}
 {{- if $routed }}
@@ -19,4 +23,26 @@ spec:
             backend:
               service: { name: {{ .name }}, port: { number: 80 } }
           {{- end }}
+{{- end }}
+{{- range .Values.services }}
+{{- if .host }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .name }}
+  namespace: {{ include "env.namespace" $root }}
+  labels:
+    {{- include "env.labels" $root | nindent 4 }}
+    service: {{ .name }}
+spec:
+  rules:
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: {{ .name }}, port: { number: 80 } }
+{{- end }}
 {{- end }}

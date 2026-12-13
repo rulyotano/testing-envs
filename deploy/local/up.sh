@@ -9,7 +9,7 @@ compose build -q app
 
 echo "== Containers"
 mkdir -p "$HERE/.state"
-compose up -d gitea runner registry k3s
+compose up -d gitea runner registry postgres mongo rabbitmq k3s
 wait_for 120 "Gitea" curl -fsS http://localhost:3000/api/healthz
 wait_for 180 "Kubernetes" kc get --raw /readyz
 
@@ -61,6 +61,17 @@ for target in deployment/argocd-repo-server deployment/argocd-applicationset-con
 done
 kc apply -f - <"$HERE/k3s/argocd-ui.yaml"
 kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/appproject.yaml"
+kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/shared.yaml"
+# The admin passwords of the shared servers, for the Jobs that set up each environment's databases.
+# Not in Git: taken from the containers, plus a key that derives each environment's passwords.
+[[ -s "$HERE/.state/provisioner-key" ]] || head -c 24 /dev/urandom | base64 | tr -d '/+=\n' >"$HERE/.state/provisioner-key"
+wait_for 120 "shared databases and broker" compose exec -T rabbitmq rabbitmq-diagnostics -q check_port_connectivity
+kc create namespace shared --dry-run=client -o yaml | kc apply -f - >/dev/null
+kc create secret generic admin -n shared --dry-run=client -o yaml \
+  --from-literal=postgres-password="$(compose exec -T postgres printenv POSTGRES_PASSWORD)" \
+  --from-literal=mongo-password="$(compose exec -T mongo printenv MONGO_INITDB_ROOT_PASSWORD)" \
+  --from-literal=rabbitmq-password="$(compose exec -T rabbitmq printenv RABBITMQ_DEFAULT_PASS)" \
+  --from-literal=key="$(cat "$HERE/.state/provisioner-key")" | kc apply -f - >/dev/null
 kc apply -f - <"$EXAMPLES/argo-cd-devops/bootstrap/applicationset.yaml"
 
 echo "== App"

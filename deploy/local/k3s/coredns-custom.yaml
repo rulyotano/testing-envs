@@ -1,4 +1,4 @@
-# Pods do not inherit the Compose DNS, so teach CoreDNS where Gitea is.
+# Pods do not inherit the Compose DNS, so teach CoreDNS where Gitea and the shared servers are.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,5 +9,13 @@ data:
     gitea:53 {
       hosts {
         172.30.77.10 gitea
+      }
+    }
+  shared.server: |
+    shared.internal:53 {
+      hosts {
+        172.30.77.20 postgres.shared.internal
+        172.30.77.21 mongo.shared.internal
+        172.30.77.22 rabbitmq.shared.internal
       }
     }
