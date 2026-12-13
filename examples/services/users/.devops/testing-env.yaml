@@ -2,5 +2,8 @@ version: 1
 port: 8080
 healthPath: /health
 route: /users
+env:
+  ORDER_EVENTS_QUEUE: "${ENV_NAME}.order-created"   # orders publishes here
 mongo:
   seed: [.devops/seed/01-init.js]
+rabbitmq: true

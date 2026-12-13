@@ -12,9 +12,9 @@ The local stack runs the app, a Git server with CI (Gitea), an image registry, a
 
 | Service | What it shows |
 |---|---|
-| `users` | Go API with MongoDB and a seed |
-| `orders` | Go API with Postgres, RabbitMQ, and a call to `users` |
-| `web` | A frontend: nginx serves a page and forwards `/api/orders` and `/api/users` to the services, so the page needs no per-environment build and no CORS |
+| `users` | Go API with MongoDB and a seed; consumes `order.created` events and lists them at `/users/events` |
+| `orders` | Go API with Postgres and a call to `users`; `POST /orders` publishes `order.created` to RabbitMQ, on the queue `<env>.order-created` |
+| `web` | A frontend: nginx serves a page and forwards `/api/orders` and `/api/users` to the services, so the page needs no per-environment build and no CORS. Place an order there and watch the event arrive in `users` |
 
 Create an environment with all three and open the `web` URL from its details page.
 

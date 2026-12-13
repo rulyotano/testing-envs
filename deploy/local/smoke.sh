@@ -62,6 +62,9 @@ services:
     healthPath: /health
     route: /users
     host: $NAME-users.testings.localhost
+    env:
+      ORDER_EVENTS_QUEUE: $NAME.order-created
+    rabbitmq: true
     mongo:
       seed:
         01-init.js: |
@@ -74,6 +77,8 @@ $(indent "$EXAMPLES/services/users/.devops/seed/01-init.js")
     healthPath: /health
     route: /orders
     host: $NAME-orders.testings.localhost
+    env:
+      ORDER_EVENTS_QUEUE: $NAME.order-created
     postgres:
       seed:
         01-init.sql: |
@@ -93,7 +98,6 @@ wait_for 420 "environment answers" get /orders
 BODY="$(get /orders)"
 echo "  $BODY"
 grep -q '"user":"Ada"' <<<"$BODY"       # Postgres seed + orders -> users -> Mongo seed
-grep -q '"rabbitmq":"ok"' <<<"$BODY"
 grep -q "\"commit\":\"$ORDERS\"" <<<"$BODY"
 # Each service on its own host, from /
 for svc in users orders; do
@@ -107,6 +111,13 @@ curl -fsS -m 15 "$WEB_URL/" | grep -q "<title>Demo shop</title>"
 curl -fsS -m 15 "$WEB_URL/api/orders" | grep -q '"user":"Ada"'
 curl -fsS -m 15 "$WEB_URL/api/users" | grep -q '"name":"Ada"'
 echo "  $WEB_URL/ serves the page and forwards /api/orders and /api/users"
+
+# RabbitMQ: a new order in orders reaches users as an event
+ITEM="smoke-$RANDOM"
+curl -fsS -m 15 -H 'Content-Type: application/json' -d "{\"item\":\"$ITEM\",\"userId\":1}" \
+  "http://$NAME-orders.testings.localhost:8088/orders" >/dev/null
+event_arrived() { curl -fsS -m 5 "http://$NAME-users.testings.localhost:8088/users/events" | grep -q "\"item\":\"$ITEM\""; }
+wait_for 60 "order.created reaches users" event_arrived
 healthy() { [[ "$(kc get application -n argocd "env-$NAME" -o jsonpath='{.status.sync.status}/{.status.health.status}')" == Synced/Healthy ]]; }
 wait_for 120 "Argo CD reports Synced/Healthy" healthy
 echo "  images: $(kc get application -n argocd "env-$NAME" -o jsonpath='{.status.summary.images}')"

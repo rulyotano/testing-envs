@@ -1,13 +1,16 @@
-// Command orders is a mock service backed by PostgreSQL and RabbitMQ. It calls the users service.
+// Command orders is a mock service backed by PostgreSQL. It calls the users service, and
+// publishes an order.created event to RabbitMQ for every new order; users consumes them.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,17 +51,44 @@ func main() {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 		orders, err := list(ctx, db)
-		if err == nil {
-			err = publish(ctx)
-		}
 		if err != nil {
 			log.Printf("listing orders: %v", err)
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		body := map[string]any{"commit": commit, "orders": orders, "rabbitmq": "ok"}
+		body := map[string]any{"commit": commit, "orders": orders}
 		if err := json.NewEncoder(w).Encode(body); err != nil {
+			log.Printf("writing response: %v", err)
+		}
+	})
+	mux.HandleFunc("POST /orders", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Item   string `json:"item"`
+			UserID int    `json:"userId"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Item) == "" || req.UserID < 1 {
+			http.Error(w, `send {"item": "...", "userId": 1}`, http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		created, err := create(ctx, db, strings.TrimSpace(req.Item), req.UserID)
+		if err != nil {
+			log.Printf("creating order: %v", err)
+			http.Error(w, "could not save the order", http.StatusServiceUnavailable)
+			return
+		}
+		if err := publish(ctx, created); err != nil {
+			// The order is saved; only the event is lost. Good enough for a mock.
+			log.Printf("publishing order %d: %v", created.ID, err)
+			http.Error(w, "saved, but the event could not be published", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		if err := json.NewEncoder(w).Encode(created); err != nil {
 			log.Printf("writing response: %v", err)
 		}
 	})
@@ -118,8 +148,27 @@ func userNames(ctx context.Context) (map[int]string, error) {
 	return names, nil
 }
 
-// publish proves the broker works. A mock can afford one connection per request.
-func publish(ctx context.Context) error {
+type createdOrder struct {
+	ID     int    `json:"id"`
+	Item   string `json:"item"`
+	UserID int    `json:"userId"`
+}
+
+func create(ctx context.Context, db *pgxpool.Pool, item string, userID int) (*createdOrder, error) {
+	o := &createdOrder{Item: item, UserID: userID}
+	err := db.QueryRow(ctx,
+		"INSERT INTO orders (id, item, user_id) SELECT COALESCE(MAX(id), 0) + 1, $1, $2 FROM orders RETURNING id",
+		item, userID).Scan(&o.ID)
+	return o, err
+}
+
+// publish sends an order.created event to the queue in ORDER_EVENTS_QUEUE. A mock can afford one
+// connection per order.
+func publish(ctx context.Context, o *createdOrder) error {
+	queue := os.Getenv("ORDER_EVENTS_QUEUE")
+	if queue == "" {
+		return errors.New("ORDER_EVENTS_QUEUE is not set")
+	}
 	conn, err := amqp.Dial(os.Getenv("RABBITMQ_URL"))
 	if err != nil {
 		return fmt.Errorf("connecting to rabbitmq: %w", err)
@@ -129,9 +178,14 @@ func publish(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("opening channel: %w", err)
 	}
-	q, err := ch.QueueDeclare("orders-listed", true, false, false, false, nil)
-	if err != nil {
+	if _, err := ch.QueueDeclare(queue, true, false, false, false, nil); err != nil {
 		return fmt.Errorf("declaring queue: %w", err)
 	}
-	return ch.PublishWithContext(ctx, "", q.Name, false, false, amqp.Publishing{Body: []byte("listed")})
+	body, err := json.Marshal(map[string]any{"type": "order.created", "order": o})
+	if err != nil {
+		return err
+	}
+	return ch.PublishWithContext(ctx, "", queue, false, false, amqp.Publishing{
+		ContentType: "application/json", DeliveryMode: amqp.Persistent, Body: body,
+	})
 }

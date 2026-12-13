@@ -17,6 +17,10 @@
     th { color: var(--muted); font-size: .8rem; text-transform: uppercase; }
     tr:last-child td { border-bottom: 0; }
     .error { color: #c0392b; }
+    form { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+    input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+    button { cursor: pointer; }
+    #events { font: 13px ui-monospace, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-height: 2em; white-space: pre-wrap; }
   </style>
 </head>
 <body>
@@ -25,7 +29,17 @@
   <p class="note">A frontend example. It calls <code>/api/orders</code> and <code>/api/users</code> on its own host; nginx forwards them to the services in this environment.</p>
 
   <h2>Orders</h2>
+  <form id="new-order">
+    <input name="item" placeholder="Item" required maxlength="100">
+    <select name="userId" aria-label="User"></select>
+    <button>Place order</button>
+    <span id="order-status" class="note"></span>
+  </form>
   <div id="orders">Loading…</div>
+
+  <h2>Events seen by users</h2>
+  <p class="note">orders publishes <code>order.created</code> to RabbitMQ; users consumes it. Refreshes every 2 seconds.</p>
+  <div id="events">None yet. Place an order.</div>
 
   <h2>Users</h2>
   <div id="users">Loading…</div>
@@ -53,8 +67,49 @@
     }
   }
 
-  load('/api/orders', 'orders', document.getElementById('orders'), ['id', 'item', 'user']);
+  const loadOrders = () => load('/api/orders', 'orders', document.getElementById('orders'), ['id', 'item', 'user']);
+  loadOrders();
   load('/api/users', 'users', document.getElementById('users'), ['id', 'name']);
+
+  // The user picker
+  fetch('/api/users').then((r) => r.json()).then(({ users }) => {
+    const select = document.querySelector('[name=userId]');
+    for (const u of users) select.add(new Option(u.name, u.id));
+  }).catch(() => {});
+
+  const form = document.getElementById('new-order');
+  const status = document.getElementById('order-status');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    status.textContent = 'Saving…';
+    const data = new FormData(form);
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item: data.get('item'), userId: Number(data.get('userId')) }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const order = await res.json();
+      status.textContent = `Order ${order.id} saved.`;
+      form.reset();
+      loadOrders();
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  });
+
+  // The events users has received
+  async function loadEvents() {
+    try {
+      const { events } = await (await fetch('/api/users/events')).json();
+      if (events.length) document.getElementById('events').textContent = events.map((e) => JSON.stringify(e)).join('\n');
+    } catch {
+      // Try again on the next tick.
+    }
+  }
+  loadEvents();
+  setInterval(loadEvents, 2000);
 </script>
 </body>
 </html>

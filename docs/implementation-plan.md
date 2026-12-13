@@ -111,6 +111,8 @@ Today one host per environment (`demo.testings.localhost`) routes by path. Every
 
 It works on today's broker inside each environment, and becomes the test for step 9.
 
+*(Done: the smoke test posts an order and waits for the event in `users`; in the browser, an order placed on the `web` page appeared in its event list. `GET /orders` no longer publishes a test message on every read.)*
+
 ## Step 9 — Shared databases and broker
 
 One Postgres, one MongoDB and one RabbitMQ for all environments, in a `shared` namespace, instead of one of each per environment. Environments start faster and use much less memory (today the 4 GB stack holds about 3).
